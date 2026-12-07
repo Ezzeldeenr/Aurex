@@ -1,0 +1,106 @@
+{
+  "name": "aurex-financial-assistant",
+  "version": "2.6.0",
+  "author": "KIT AXIS - Abdelaziz Helmy",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Ezzeldeenr/Aurex.git"
+  },
+  "description": "Aurex - المساعد المالي الذكي وإدارة الثروة (Users + RBAC + RLS + Dual Backup + OTA)",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev:web": "vite",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:web": "tsc -p tsconfig.json --noEmit && vite build",
+    "build": "npm run build:web && npm run build:electron",
+    "dev": "concurrently -k \"vite\" \"npm run build:electron && wait-on http://localhost:5173 && electron .\"",
+    "start": "npm run build && node node_modules/electron/cli.js .",
+    "dist:win": "npm run build && npx electron-builder --win",
+    "dist:android": "npm run build:web && powershell -ExecutionPolicy Bypass -File scripts/build-android-apk.ps1",
+    "release": "node scripts/release-next.cjs"
+  },
+  "build": {
+    "appId": "com.aurex.finance",
+    "productName": "Aurex",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Ezzeldeenr",
+        "repo": "Aurex"
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "public/aurex-logo.png",
+      "package.json",
+      "!node_modules/@capacitor/android/**/*",
+      "!node_modules/@capacitor/cli/**/*"
+    ],
+    "asarUnpack": [
+      "node_modules/sql.js/dist/*"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/installers",
+        "to": "installers",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "public/aurex-logo.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "include": "scripts/installer.nsh"
+    }
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.0",
+    "@capacitor/cli": "^9.1.0",
+    "@capacitor/core": "^9.1.0",
+    "lucide-react": "^0.469.0",
+    "qrcode": "^1.5.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "recharts": "^2.15.0",
+    "sql.js": "^1.12.0",
+    "tesseract.js": "^5.1.1"
+  },
+  "devDependencies": {
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@types/sql.js": "^1.4.9",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "concurrently": "^9.1.2",
+    "electron": "^33.3.1",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7",
+    "wait-on": "^8.0.2"
+  }
+}

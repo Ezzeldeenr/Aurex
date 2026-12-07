@@ -1,0 +1,1048 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Search, X } from 'lucide-react';
+import { Sidebar, TabId } from './components/Sidebar';
+import { AuthScreen } from './components/AuthScreen';
+import { AdminUsersView } from './components/AdminUsersView';
+import { Dashboard } from './components/Dashboard';
+import { WalletsView } from './components/WalletsView';
+import { TransactionsView } from './components/TransactionsView';
+import { ObligationsView } from './components/ObligationsView';
+import { ReceiptScanner } from './components/ReceiptScanner';
+import { SmartChat } from './components/SmartChat';
+import { BudgetsGoalsView } from './components/BudgetsGoalsView';
+import { InvestmentsView } from './components/InvestmentsView';
+import { ReportsView } from './components/ReportsView';
+import { DatabaseBackupView } from './components/DatabaseBackupView';
+import { FirstRunWizardModal } from './components/FirstRunWizardModal';
+import { SettingsView } from './components/SettingsView';
+import { DetailDrawer, DrawerPayload } from './components/DetailDrawer';
+import { EgyptianHubView, computeCardInterestFreeDue } from './components/EgyptianHubView';
+import { WealthToolsView } from './components/WealthToolsView';
+import { parseEgyptianSmsBatch } from './lib/egyptianSmsParser';
+import { dataService, bootstrapPairingFromUrl } from './lib/dataService';
+import { refreshLiveMarketRates } from './lib/marketWatcher';
+import { askFinancialAdvisor, SuggestedBudgetItem } from './lib/aiAdvisor';
+import { analyzeConsumption } from './lib/alertsEngine';
+import {
+  AuthUser,
+  Budget,
+  ChatMessage,
+  CreditCardAccount,
+  CreditCardInstallment,
+  Gameya,
+  Investment,
+  Obligation,
+  PersonalDebt,
+  RecurringBill,
+  SavingsGoal,
+  Transaction,
+  UserSettings,
+  Wallet,
+  formatMoney,
+  getPrivacyMode,
+  setPrivacyMode,
+} from './types';
+
+export default function App() {
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<TabId>('dashboard');
+  const [loading, setLoading] = useState(false);
+  const [drawerPayload, setDrawerPayload] = useState<DrawerPayload | null>(null);
+  const [showFirstRunWizard, setShowFirstRunWizard] = useState(
+    () => localStorage.getItem('aurex_first_run_done') !== '1'
+  );
+
+  const [wallets, setWallets] = useState<Wallet[]>([]);
+  const [obligations, setObligations] = useState<Obligation[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [goals, setGoals] = useState<SavingsGoal[]>([]);
+  const [investments, setInvestments] = useState<Investment[]>([]);
+  const [gameyat, setGameyat] = useState<Gameya[]>([]);
+  const [personalDebts, setPersonalDebts] = useState<PersonalDebt[]>([]);
+  const [creditCards, setCreditCards] = useState<CreditCardAccount[]>([]);
+  const [cardInstallments, setCardInstallments] = useState<CreditCardInstallment[]>([]);
+  const [recurringBills, setRecurringBills] = useState<RecurringBill[]>([]);
+  const [privacyMasked, setPrivacyMasked] = useState<boolean>(() => getPrivacyMode());
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [lastSuggestedPlan, setLastSuggestedPlan] = useState<SuggestedBudgetItem[] | null>(null);
+  const [settings, setSettings] = useState<UserSettings>({
+    user_name: 'مالك Aurex',
+    currency: 'ج.م',
+    plan: 'free',
+    license_key: '',
+    ai_provider: 'local',
+    ollama_url: 'http://localhost:11434',
+    ollama_model: 'llama3.2',
+    gemini_api_key: '',
+    monthly_income_goal: 20000,
+    supabase_url: '',
+    supabase_anon_key: '',
+    salary_auto_deposit: false,
+    salary_day: 1,
+    salary_wallet_id: 0,
+    salary_last_deposit: '',
+  });
+
+  const sendSystemNotification = useCallback((title: string, body: string) => {
+    try {
+      if (typeof window === 'undefined' || !('Notification' in window)) return;
+      if (Notification.permission === 'granted') {
+        new Notification(title, { body });
+      } else if (Notification.permission === 'default') {
+        Notification.requestPermission().then((perm) => {
+          if (perm === 'granted') new Notification(title, { body });
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const loadAllUserData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const depositedCount = await dataService.runSalaryCheck();
+      const [wls, obs, txs, bgs, gls, invs, msgs, stgs, gms, pds, ccs, ccInsts, rbs] = await Promise.all([
+        dataService.getWallets(),
+        dataService.getObligations(),
+        dataService.getTransactions(),
+        dataService.getBudgets(),
+        dataService.getGoals(),
+        dataService.getInvestments(),
+        dataService.getChatMessages(),
+        dataService.getSettings(),
+        dataService.getGameyat(),
+        dataService.getPersonalDebts(),
+        dataService.getCreditCards(),
+        dataService.getCardInstallments(),
+        dataService.getRecurringBills(),
+      ]);
+      setWallets(wls);
+      setObligations(obs);
+      setTransactions(txs);
+      setBudgets(bgs);
+      setGoals(gls);
+      setInvestments(invs);
+      setChat(msgs);
+      setSettings(stgs);
+      setGameyat(gms);
+      setPersonalDebts(pds);
+      setCreditCards(ccs);
+      setCardInstallments(ccInsts);
+      setRecurringBills(rbs);
+
+      // Auto-drain incoming Android Bank/InstaPay/Vodafone Cash SMS messages captured in background!
+      try {
+        const bridge = (
+          window as unknown as { AurexNativeWidget?: { drainPendingBankSms?: () => string } }
+        ).AurexNativeWidget;
+        const pendingSms = bridge?.drainPendingBankSms?.() || '';
+        if (pendingSms.trim()) {
+          const parsed = parseEgyptianSmsBatch(pendingSms, wls);
+          for (const p of parsed) {
+            await dataService.addTransaction({
+              wallet_id: p.matchedWalletId,
+              type: p.type,
+              amount: p.amount,
+              category: p.category,
+              description: p.description,
+              date: p.date,
+              source: 'sms',
+            });
+          }
+          if (parsed.length > 0) {
+            setWallets(await dataService.getWallets());
+            setTransactions(await dataService.getTransactions());
+            sendSystemNotification(
+              `تم تسجيل ${parsed.length} رسالة بنكية تلقائياً! 📲`,
+              parsed.map((p) => `${p.description}: ${p.amount}`).slice(0, 2).join(' • ')
+            );
+          }
+        }
+      } catch {
+        // ignore
+      }
+
+      // Notify 5 days before Credit Card interest-free grace deadline!
+      const cardAlertKey = `aurex_cc_notif_${new Date().toISOString().slice(0, 10)}`;
+      if (!sessionStorage.getItem(cardAlertKey)) {
+        const urgentCards = ccs.filter((c) => {
+          if (c.used_amount <= 0) return false;
+          const { daysLeft } = computeCardInterestFreeDue(c.statement_day, c.grace_days);
+          return daysLeft <= 5;
+        });
+        if (urgentCards.length > 0) {
+          sessionStorage.setItem(cardAlertKey, '1');
+          sendSystemNotification(
+            `تنبيه فترة السماح لكارت المشتريات (${urgentCards.length}) 💳`,
+            urgentCards.map((c) => `${c.name}: سدد ${c.used_amount} ${stgs.currency} قبل الفوائد`).join(' • ')
+          );
+        }
+      }
+
+      if (depositedCount > 0) {
+        sendSystemNotification(
+          'تم إيداع المرتب تلقائياً! 💰',
+          `نزل مرتب الشهر (${stgs.monthly_income_goal} ${stgs.currency}) تلقائياً في حسابك المختار.`
+        );
+      }
+
+      // Notify once per day about installments / obligations due within 3 days
+      const todayKey = `aurex_due_notif_${new Date().toISOString().slice(0, 10)}`;
+      if (!sessionStorage.getItem(todayKey)) {
+        const dueSoon = obs.filter((o) => {
+          if (o.status === 'paid') return false;
+          const days = Math.ceil((new Date(o.due_date).getTime() - Date.now()) / 86400000);
+          return days <= 3;
+        });
+        if (dueSoon.length > 0) {
+          sessionStorage.setItem(todayKey, '1');
+          sendSystemNotification(
+            `تنبيه مواعيد الأقساط (${dueSoon.length})`,
+            dueSoon.map((o) => `${o.title}: ${o.amount} ${stgs.currency}`).slice(0, 2).join(' • ')
+          );
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [sendSystemNotification]);
+
+  useEffect(() => {
+    bootstrapPairingFromUrl();
+    dataService.getCurrentUser().then((u) => {
+      setCurrentUser(u);
+      setAuthChecked(true);
+      if (u) {
+        loadAllUserData();
+      }
+    });
+    const unsub = window.mizanAPI?.onDataChanged?.(() => {
+      loadAllUserData();
+    });
+    return () => {
+      if (unsub) unsub();
+    };
+  }, [loadAllUserData]);
+
+  // Automatic 30s Mobile Offline->Online Two-Way Sync + Cairo Gold/USD Market Watcher
+  useEffect(() => {
+    if (!currentUser) return;
+
+    // Live Cairo Gold & USD Market Watcher (startup + every 30 min)
+    refreshLiveMarketRates(sendSystemNotification).catch(() => {});
+    const marketTimer = setInterval(() => {
+      refreshLiveMarketRates(sendSystemNotification).catch(() => {});
+    }, 30 * 60 * 1000);
+
+    // Mobile background conflict-free two-way sync
+    let syncTimer: ReturnType<typeof setInterval> | null = null;
+    const runBgSync = async () => {
+      if (dataService.isElectron()) return;
+      const synced = await dataService.tryAutoSyncBackground();
+      if (synced) {
+        await loadAllUserData();
+      }
+    };
+    const onOnline = () => {
+      runBgSync();
+    };
+    if (!dataService.isElectron()) {
+      runBgSync();
+      syncTimer = setInterval(runBgSync, 30 * 1000);
+      window.addEventListener('online', onOnline);
+    }
+
+    return () => {
+      clearInterval(marketTimer);
+      if (syncTimer) clearInterval(syncTimer);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [currentUser, loadAllUserData, sendSystemNotification]);
+
+  const handleLoginSuccess = async (user: AuthUser) => {
+    setCurrentUser(user);
+    setActiveTab('dashboard');
+    await loadAllUserData();
+  };
+
+  const handleRegister = async (name: string, email: string, password: string) => {
+    const res = await dataService.register(name, email, password);
+    if (res.ok && res.user) {
+      setCurrentUser(res.user);
+      setActiveTab('dashboard');
+      await loadAllUserData();
+    }
+    return res;
+  };
+
+  const handleLogout = async () => {
+    await dataService.logout();
+    setCurrentUser(null);
+    setDrawerPayload(null);
+    setLastSuggestedPlan(null);
+  };
+
+  const analytics = useMemo(
+    () => analyzeConsumption(transactions, budgets, settings.currency, obligations),
+    [transactions, budgets, settings.currency, obligations]
+  );
+
+  const urgentAlertCount = useMemo(
+    () => analytics.alerts.filter((a) => a.severity === 'critical' || a.severity === 'warning').length,
+    [analytics.alerts]
+  );
+
+  // Sync live Balance & Today's Spent to native Android Home Screen Widget
+  useEffect(() => {
+    try {
+      const bridge = (window as unknown as { AurexNativeWidget?: { updateStats?: (b: string, t: string) => void } })
+        .AurexNativeWidget;
+      if (!bridge?.updateStats) return;
+      const totalBal = wallets.reduce((s, w) => s + w.balance, 0);
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const todaySpent = transactions
+        .filter((t) => t.type === 'expense' && t.date === todayStr)
+        .reduce((s, t) => s + t.amount, 0);
+      bridge.updateStats(
+        `${totalBal.toLocaleString('ar-EG')} ${settings.currency}`,
+        `${todaySpent.toLocaleString('ar-EG')} ${settings.currency}`
+      );
+    } catch {
+      // ignore
+    }
+  }, [wallets, transactions, settings.currency]);
+
+  const handleAddTransaction = async (tx: Omit<Transaction, 'id' | 'user_id' | 'created_at'>) => {
+    await dataService.addTransaction(tx);
+    const [txs, wls] = await Promise.all([dataService.getTransactions(), dataService.getWallets()]);
+    setTransactions(txs);
+    setWallets(wls);
+  };
+
+  const handleDeleteTransaction = async (id: number) => {
+    await dataService.deleteTransaction(id);
+    const [txs, wls] = await Promise.all([dataService.getTransactions(), dataService.getWallets()]);
+    setTransactions(txs);
+    setWallets(wls);
+  };
+
+  const handleAddWallet = async (w: Omit<Wallet, 'id' | 'user_id' | 'is_default'>) => {
+    setWallets(await dataService.addWallet(w));
+  };
+
+  const handleTransferWallet = async (fromId: number, toId: number, amount: number, note?: string) => {
+    const wls = await dataService.transferWallet(fromId, toId, amount, note);
+    setWallets(wls);
+    setTransactions(await dataService.getTransactions());
+  };
+
+  const handleUpdateWalletBalance = async (id: number, amount: number, mode: 'set' | 'add') => {
+    setWallets(await dataService.updateWalletBalance(id, amount, mode));
+  };
+
+  const handleDeleteWallet = async (id: number) => {
+    await dataService.deleteWallet(id);
+    setWallets(await dataService.getWallets());
+  };
+
+  const handleAddObligation = async (o: Omit<Obligation, 'id' | 'user_id' | 'status'>) => {
+    setObligations(await dataService.addObligation(o));
+  };
+
+  const handleMarkObligationPaid = async (id: number) => {
+    const obs = await dataService.markObligationPaid(id);
+    const [txs, wls] = await Promise.all([dataService.getTransactions(), dataService.getWallets()]);
+    setObligations(obs);
+    setTransactions(txs);
+    setWallets(wls);
+  };
+
+  const handleDeleteObligation = async (id: number) => {
+    await dataService.deleteObligation(id);
+    setObligations(await dataService.getObligations());
+  };
+
+  const handleUpsertBudget = async (b: Omit<Budget, 'id' | 'user_id'>) => {
+    await dataService.upsertBudget(b);
+    setBudgets(await dataService.getBudgets());
+  };
+
+  const handleDeleteBudget = async (id: number) => {
+    await dataService.deleteBudget(id);
+    setBudgets(await dataService.getBudgets());
+  };
+
+  const handleAddGoal = async (g: Omit<SavingsGoal, 'id' | 'user_id'>) => {
+    setGoals(await dataService.addGoal(g));
+  };
+
+  const togglePrivacyMode = useCallback(() => {
+    setPrivacyMasked((prev) => {
+      const next = !prev;
+      setPrivacyMode(next);
+      return next;
+    });
+  }, []);
+
+  // Alt+H privacy toggle + Ctrl+K quick search + Mobile Shake sensor
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && (e.key === 'h' || e.key === 'H' || e.key === 'أ')) {
+        e.preventDefault();
+        togglePrivacyMode();
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K' || e.key === 'ن')) {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setSearchOpen(false);
+      }
+    };
+    let lastShake = 0;
+    const onMotion = (e: DeviceMotionEvent) => {
+      const acc = e.accelerationIncludingGravity;
+      if (!acc) return;
+      const mag = Math.abs(acc.x || 0) + Math.abs(acc.y || 0) + Math.abs(acc.z || 0);
+      if (mag > 36 && Date.now() - lastShake > 1500) {
+        lastShake = Date.now();
+        togglePrivacyMode();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('devicemotion', onMotion);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('devicemotion', onMotion);
+    };
+  }, [togglePrivacyMode]);
+
+  const handleContributeGoal = async (id: number, amount: number, contributorName?: string) => {
+    setGoals(await dataService.contributeGoal(id, amount, contributorName || currentUser?.name));
+  };
+
+  const handleDeleteGoal = async (id: number) => {
+    await dataService.deleteGoal(id);
+    setGoals(await dataService.getGoals());
+  };
+
+  const handleAddInvestment = async (inv: Omit<Investment, 'id' | 'user_id' | 'updated_at'>) => {
+    setInvestments(await dataService.addInvestment(inv));
+  };
+
+  const handleUpdateInvestmentPrice = async (id: number, price: number) => {
+    setInvestments(await dataService.updateInvestmentPrice(id, price));
+  };
+
+  const handleDeleteInvestment = async (id: number) => {
+    await dataService.deleteInvestment(id);
+    setInvestments(await dataService.getInvestments());
+  };
+
+  const handleSendChat = async (question: string) => {
+    const afterUser = await dataService.addChatMessage('user', question);
+    setChat(afterUser);
+    const reply = await askFinancialAdvisor(question, {
+      transactions,
+      budgets,
+      goals,
+      investments,
+      obligations,
+      wallets,
+      settings,
+    });
+    setLastSuggestedPlan(reply.suggestedBudgets || null);
+    const afterBot = await dataService.addChatMessage('assistant', reply.text);
+    setChat(afterBot);
+  };
+
+  const handleApplyBudgetPlan = async (plan: SuggestedBudgetItem[]) => {
+    for (const item of plan) {
+      await dataService.upsertBudget({
+        category: item.category,
+        monthly_limit: item.monthly_limit,
+        alert_threshold: 0.8,
+        month: analytics.month,
+      });
+    }
+    setBudgets(await dataService.getBudgets());
+  };
+
+  const handleClearChat = async () => {
+    setLastSuggestedPlan(null);
+    setChat(await dataService.clearChat());
+  };
+
+  const handleUpdateSettings = async (patch: Partial<UserSettings>) => {
+    const updated = await dataService.updateSettings(patch);
+    setSettings(updated);
+    if (currentUser && (patch.user_name || patch.plan || patch.currency)) {
+      setCurrentUser({
+        ...currentUser,
+        name: patch.user_name || currentUser.name,
+        plan: patch.plan || currentUser.plan,
+        currency: patch.currency || currentUser.currency,
+      });
+    }
+    // If salary schedule was turned on or day changed, check immediately if due today!
+    if (patch.salary_auto_deposit !== undefined || patch.salary_day !== undefined || patch.salary_wallet_id !== undefined) {
+      const deposited = await dataService.runSalaryCheck();
+      if (deposited > 0) await loadAllUserData();
+    }
+  };
+
+  const handleDepositSalaryNow = async () => {
+    const res = await dataService.depositSalaryNow();
+    if (res.ok) {
+      await loadAllUserData();
+    }
+    return res;
+  };
+
+  const handleAutoDistributeSalary = async () => {
+    const sal = settings.monthly_income_goal || 0;
+    if (sal <= 0) return;
+    const allocations: Array<[string, number]> = [
+      ['housing', Math.round(sal * 0.25)],
+      ['groceries', Math.round(sal * 0.18)],
+      ['bills', Math.round(sal * 0.1)],
+      ['transport', Math.round(sal * 0.08)],
+      ['food', Math.round(sal * 0.1)],
+      ['entertainment', Math.round(sal * 0.09)],
+    ];
+    for (const [cat, limit] of allocations) {
+      await dataService.upsertBudget({
+        category: cat,
+        monthly_limit: limit,
+        alert_threshold: 0.8,
+        month: analytics.month,
+      });
+    }
+    const saveShare = Math.round(sal * 0.2);
+    if (saveShare > 0 && goals[0]) {
+      await dataService.contributeGoal(goals[0].id, saveShare);
+    }
+    await loadAllUserData();
+  };
+
+  const handleResetData = async () => {
+    await dataService.resetAllData();
+    await loadAllUserData();
+  };
+
+  if (!authChecked) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center gap-4 text-amber-400 font-bold text-lg">
+        <img src="./aurex-logo.png" alt="Aurex" className="w-20 h-20 rounded-3xl shadow-2xl animate-pulse" />
+        <span>جاري تهيئة Aurex...</span>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return <AuthScreen onLoginSuccess={handleLoginSuccess} onRegister={handleRegister} />;
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center gap-4 text-amber-400 font-bold text-lg">
+        <img src="./aurex-logo.png" alt="Aurex" className="w-20 h-20 rounded-3xl shadow-2xl animate-pulse" />
+        <span>جاري تحميل بيانات حسابك المحمية بـ RLS...</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen text-slate-100 flex">
+      <Sidebar
+        activeTab={activeTab}
+        onSelect={setActiveTab}
+        onOpenAlerts={() => setDrawerPayload({ kind: 'alerts' })}
+        onOpenSearch={() => setSearchOpen(true)}
+        onLogout={handleLogout}
+        alertCount={urgentAlertCount}
+        currentUser={currentUser}
+        isElectron={dataService.isElectron()}
+        privacyMode={privacyMasked}
+        onTogglePrivacy={togglePrivacyMode}
+      />
+
+      <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-3.5 lg:px-8 mobile-main-safe">
+        <div className="max-w-7xl mx-auto">
+          {/* Sub-Tab Hub Switcher Pills for Grouped Navigation */}
+          {(activeTab === 'wallets' || activeTab === 'transactions' || activeTab === 'ocr') && (
+            <div className="flex flex-wrap gap-2 mb-5">
+              {([
+                ['wallets', 'المحافظ والحسابات'],
+                ['transactions', 'سجل المعاملات'],
+                ['ocr', 'قراءة الفواتير OCR'],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition ${
+                    activeTab === id
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                      : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {(activeTab === 'egyptian_hub' || activeTab === 'obligations') && (
+            <div className="flex flex-wrap gap-2 mb-5">
+              {([
+                ['egyptian_hub', 'كروت المشتريات والاشتراكات'],
+                ['obligations', 'الأقساط والالتزامات الشهرية'],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition ${
+                    activeTab === id
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                      : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {(activeTab === 'wealth_tools' || activeTab === 'investments') && (
+            <div className="flex flex-wrap gap-2 mb-5">
+              {([
+                ['wealth_tools', 'الذهب والدولار والزكاة والرادار'],
+                ['investments', 'محفظة الاستثمار والأصول'],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition ${
+                    activeTab === id
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                      : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {(activeTab === 'chat' || activeTab === 'reports') && (
+            <div className="flex flex-wrap gap-2 mb-5">
+              {([
+                ['chat', 'المساعد الذكي AI'],
+                ['reports', 'التقارير وتصدير PDF / Excel'],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition ${
+                    activeTab === id
+                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                      : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {(activeTab === 'admin' || activeTab === 'license' || activeTab === 'sync' || activeTab === 'backup') && (
+            <div className="flex flex-wrap gap-2 mb-5">
+              {(currentUser.role === 'super_admin' || (currentUser.role as string) === 'admin') &&
+                ([
+                  ['admin', 'المستخدمون و RLS'],
+                  ['license', 'التراخيص والاشتراك'],
+                  ['sync', 'الربط والموبايل (Tailscale)'],
+                ] as const).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveTab(id)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition ${
+                      activeTab === id
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                        : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              <button
+                type="button"
+                onClick={() => setActiveTab('backup')}
+                className={`px-3.5 py-2 rounded-xl text-xs font-extrabold border transition ${
+                  activeTab === 'backup'
+                    ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                    : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
+                }`}
+              >
+                النسخ الاحتياطي والتحديث
+              </button>
+            </div>
+          )}
+
+          {activeTab === 'dashboard' && (
+            <Dashboard
+              analytics={analytics}
+              wallets={wallets}
+              obligations={obligations}
+              transactions={transactions}
+              goals={goals}
+              investments={investments}
+              currency={settings.currency}
+              settings={settings}
+              monthlySalary={settings.monthly_income_goal}
+              onUpdateSettings={handleUpdateSettings}
+              onUpdateMonthlySalary={(sal) => handleUpdateSettings({ monthly_income_goal: sal })}
+              onDepositSalaryNow={handleDepositSalaryNow}
+              onAutoDistributeSalary={handleAutoDistributeSalary}
+              onMobileSyncComplete={loadAllUserData}
+              onAddTransaction={handleAddTransaction}
+              onTransfer={handleTransferWallet}
+              onNavigate={(tab) => setActiveTab(tab)}
+              onInspect={setDrawerPayload}
+              privacyMode={privacyMasked}
+              onTogglePrivacy={togglePrivacyMode}
+            />
+          )}
+
+          {activeTab === 'wallets' && (
+            <WalletsView
+              wallets={wallets}
+              transactions={transactions}
+              currency={settings.currency}
+              onAddWallet={handleAddWallet}
+              onTransfer={handleTransferWallet}
+              onUpdateBalance={handleUpdateWalletBalance}
+              onDeleteWallet={handleDeleteWallet}
+              onSelectTransaction={(tx) => setDrawerPayload({ kind: 'transaction', transaction: tx })}
+              privacyMode={privacyMasked}
+              onTogglePrivacy={togglePrivacyMode}
+            />
+          )}
+
+          {activeTab === 'transactions' && (
+            <TransactionsView
+              transactions={transactions}
+              currency={settings.currency}
+              onAdd={handleAddTransaction}
+              onDelete={handleDeleteTransaction}
+              onSelectTransaction={(tx) => setDrawerPayload({ kind: 'transaction', transaction: tx })}
+            />
+          )}
+
+          {activeTab === 'egyptian_hub' && (
+            <EgyptianHubView
+              currency={settings.currency}
+              wallets={wallets}
+              creditCards={creditCards}
+              cardInstallments={cardInstallments}
+              recurringBills={recurringBills}
+              salaryDay={settings.salary_day || 1}
+              onAddCard={async (c) => {
+                await dataService.addCreditCard(c);
+                await loadAllUserData();
+              }}
+              onChargeCard={async (id, amount, desc) => {
+                await dataService.chargeCreditCard(id, amount, desc);
+                await loadAllUserData();
+              }}
+              onPayCard={async (id, amount, wid) => {
+                await dataService.payCreditCard(id, amount, wid);
+                await loadAllUserData();
+              }}
+              onDeleteCard={async (id) => {
+                await dataService.deleteCreditCard(id);
+                await loadAllUserData();
+              }}
+              onAddCardInstallment={async (inst) => {
+                await dataService.addCardInstallment(inst);
+                await loadAllUserData();
+              }}
+              onPayCardInstallmentNow={async (id) => {
+                await dataService.payCardInstallmentNow(id);
+                await loadAllUserData();
+              }}
+              onDeleteCardInstallment={async (id) => {
+                await dataService.deleteCardInstallment(id);
+                await loadAllUserData();
+              }}
+              onAddRecurring={async (b) => {
+                await dataService.addRecurringBill(b);
+                await loadAllUserData();
+              }}
+              onToggleRecurring={async (id, isActive) => {
+                await dataService.toggleRecurringBill(id, isActive);
+                await loadAllUserData();
+              }}
+              onPayRecurringNow={async (id) => {
+                await dataService.payRecurringBillNow(id);
+                await loadAllUserData();
+              }}
+              onDeleteRecurring={async (id) => {
+                await dataService.deleteRecurringBill(id);
+                await loadAllUserData();
+              }}
+            />
+          )}
+
+          {activeTab === 'wealth_tools' && (
+            <WealthToolsView
+              currency={settings.currency}
+              monthlySalary={settings.monthly_income_goal}
+              wallets={wallets}
+              transactions={transactions}
+              investments={investments}
+              obligations={obligations}
+              debts={personalDebts}
+              gameyat={gameyat}
+              creditCards={creditCards}
+              recurringBills={recurringBills}
+              onUpdateInvestmentPrice={handleUpdateInvestmentPrice}
+              onAddTransaction={handleAddTransaction}
+            />
+          )}
+
+          {activeTab === 'obligations' && (
+            <ObligationsView
+              obligations={obligations}
+              currency={settings.currency}
+              onAdd={handleAddObligation}
+              onMarkPaid={handleMarkObligationPaid}
+              onDelete={handleDeleteObligation}
+            />
+          )}
+
+          {activeTab === 'ocr' && (
+            <ReceiptScanner
+              currency={settings.currency}
+              settings={settings}
+              onSaveTransaction={handleAddTransaction}
+            />
+          )}
+
+          {activeTab === 'chat' && (
+            <SmartChat
+              messages={chat}
+              settings={settings}
+              lastSuggestedPlan={lastSuggestedPlan}
+              onSend={handleSendChat}
+              onClear={handleClearChat}
+              onApplyPlan={handleApplyBudgetPlan}
+            />
+          )}
+
+          {activeTab === 'budgets' && (
+            <BudgetsGoalsView
+              transactions={transactions}
+              budgets={budgets}
+              goals={goals}
+              currency={settings.currency}
+              onUpsertBudget={handleUpsertBudget}
+              onDeleteBudget={handleDeleteBudget}
+              onAddGoal={handleAddGoal}
+              onContributeGoal={handleContributeGoal}
+              onDeleteGoal={handleDeleteGoal}
+              onSelectCategory={(categoryId) => setDrawerPayload({ kind: 'category', categoryId })}
+              onSelectGoal={(goal) => setDrawerPayload({ kind: 'goal', goal })}
+            />
+          )}
+
+          {activeTab === 'investments' && (
+            <InvestmentsView
+              investments={investments}
+              currency={settings.currency}
+              onAdd={handleAddInvestment}
+              onUpdatePrice={handleUpdateInvestmentPrice}
+              onDelete={handleDeleteInvestment}
+              onSelectInvestment={(investment) => setDrawerPayload({ kind: 'investment', investment })}
+            />
+          )}
+
+          {activeTab === 'reports' && (
+            <ReportsView
+              transactions={transactions}
+              investments={investments}
+              analytics={analytics}
+              currency={settings.currency}
+              userName={currentUser.name}
+            />
+          )}
+
+          {activeTab === 'backup' && <DatabaseBackupView onRestored={loadAllUserData} />}
+
+          {(activeTab === 'admin' || activeTab === 'license' || activeTab === 'sync') &&
+            (currentUser.role === 'super_admin' || (currentUser.role as string) === 'admin') && (
+              <AdminUsersView
+                currentUser={currentUser}
+                settings={settings}
+                initialSection={
+                  activeTab === 'sync' ? 'sync' : activeTab === 'license' ? 'license' : 'users'
+                }
+                onUpdateSettings={handleUpdateSettings}
+                onSystemLocked={handleLogout}
+              />
+            )}
+
+          {activeTab === 'settings' && (
+            <SettingsView
+              currentUser={currentUser}
+              settings={settings}
+              onUpdate={handleUpdateSettings}
+              onResetData={handleResetData}
+            />
+          )}
+        </div>
+      </main>
+
+      <FirstRunWizardModal
+        isOpen={showFirstRunWizard}
+        defaultName={settings.user_name}
+        defaultSalary={settings.monthly_income_goal}
+        defaultCurrency={settings.currency}
+        onClose={() => setShowFirstRunWizard(false)}
+        onSaveSetup={(data) => handleUpdateSettings(data)}
+      />
+
+      {/* Quick Search Modal (Ctrl+K) */}
+      {searchOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-start justify-center pt-16 px-4"
+          onClick={() => setSearchOpen(false)}
+        >
+          <div
+            className="w-full max-w-xl bg-slate-900 border border-slate-700 rounded-3xl shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-800">
+              <Search className="w-5 h-5 text-amber-400 shrink-0" />
+              <input
+                autoFocus
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ابحث في المعاملات، المحافظ، الكروت، أو انتقل لأي قسم..."
+                className="flex-1 bg-transparent text-sm text-white outline-none placeholder-slate-500"
+              />
+              <button
+                type="button"
+                onClick={() => setSearchOpen(false)}
+                className="p-1.5 rounded-lg bg-slate-800 text-slate-400 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="max-h-96 overflow-y-auto p-3 space-y-3">
+              {/* Quick Navigation */}
+              <div>
+                <p className="text-[11px] font-bold text-slate-500 px-2 mb-1.5">انتقال سريع</p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {([
+                    ['dashboard', 'الرئيسية'],
+                    ['wallets', 'المحافظ'],
+                    ['transactions', 'المعاملات'],
+                    ['egyptian_hub', 'الكروت والاشتراكات'],
+                    ['obligations', 'الأقساط'],
+                    ['wealth_tools', 'الذهب والزكاة'],
+                    ['investments', 'الاستثمار'],
+                    ['chat', 'المساعد الذكي'],
+                    ['reports', 'التقارير و PDF'],
+                    ['budgets', 'الميزانيات'],
+                    ['ocr', 'قراءة الفواتير'],
+                    ['settings', 'الإعدادات'],
+                  ] as const)
+                    .filter(([, label]) => !searchQuery.trim() || label.includes(searchQuery.trim()))
+                    .slice(0, 6)
+                    .map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(id);
+                          setSearchOpen(false);
+                          setSearchQuery('');
+                        }}
+                        className="px-3 py-2 rounded-xl bg-slate-950 hover:bg-amber-500/15 border border-slate-800 hover:border-amber-500/40 text-xs font-bold text-slate-200 text-right transition"
+                      >
+                        {label}
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              {/* Matching Transactions */}
+              {searchQuery.trim() && (
+                <div>
+                  <p className="text-[11px] font-bold text-slate-500 px-2 mb-1.5">المعاملات المطابقة</p>
+                  <div className="space-y-1">
+                    {transactions
+                      .filter(
+                        (t) =>
+                          t.description.includes(searchQuery.trim()) ||
+                          String(t.amount).includes(searchQuery.trim()) ||
+                          t.date.includes(searchQuery.trim())
+                      )
+                      .slice(0, 6)
+                      .map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => {
+                            setDrawerPayload({ kind: 'transaction', transaction: t });
+                            setSearchOpen(false);
+                          }}
+                          className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800/80 text-xs transition"
+                        >
+                          <span className="text-white font-bold truncate">{t.description}</span>
+                          <span className={t.type === 'income' ? 'text-emerald-400 font-extrabold' : 'text-rose-400 font-extrabold'}>
+                            {formatMoney(t.amount, settings.currency)}
+                          </span>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <DetailDrawer
+        payload={drawerPayload}
+        onClose={() => setDrawerPayload(null)}
+        analytics={analytics}
+        transactions={transactions}
+        currency={settings.currency}
+        onSelectPayload={setDrawerPayload}
+        onDeleteTransaction={handleDeleteTransaction}
+        onUpsertBudget={(catId, limit) =>
+          handleUpsertBudget({
+            category: catId,
+            monthly_limit: limit,
+            alert_threshold: 0.8,
+            month: analytics.month,
+          })
+        }
+        onContributeGoal={handleContributeGoal}
+        onUpdateInvestmentPrice={handleUpdateInvestmentPrice}
+      />
+    </div>
+  );
+}
