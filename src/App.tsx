@@ -48,6 +48,7 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
 
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
+  const [tabHistory, setTabHistory] = useState<TabId[]>([]);
   const [loading, setLoading] = useState(false);
   const [drawerPayload, setDrawerPayload] = useState<DrawerPayload | null>(null);
   const [showFirstRunWizard, setShowFirstRunWizard] = useState(
@@ -88,14 +89,84 @@ export default function App() {
     salary_last_deposit: '',
   });
 
+  const navigateToTab = useCallback((nextTab: TabId) => {
+    setActiveTab((prev) => {
+      if (prev !== nextTab) {
+        setTabHistory((h) => [...h.slice(-15), prev]);
+      }
+      return nextTab;
+    });
+  }, []);
+
+  const handleGoBack = useCallback(() => {
+    if (drawerPayload) {
+      setDrawerPayload(null);
+      return true;
+    }
+    if (searchOpen) {
+      setSearchOpen(false);
+      return true;
+    }
+    if (tabHistory.length > 0) {
+      const prev = tabHistory[tabHistory.length - 1];
+      setTabHistory((h) => h.slice(0, -1));
+      setActiveTab(prev);
+      return true;
+    }
+    if (activeTab !== 'dashboard') {
+      setActiveTab('dashboard');
+      return true;
+    }
+    return false;
+  }, [drawerPayload, searchOpen, tabHistory, activeTab]);
+
+  // Wire Android Hardware Back Button -> closes Drawers/Search first, then goes back cleanly!
+  useEffect(() => {
+    (window as unknown as { __aurexHardwareBack?: () => boolean }).__aurexHardwareBack = handleGoBack;
+    return () => {
+      delete (window as unknown as { __aurexHardwareBack?: () => boolean }).__aurexHardwareBack;
+    };
+  }, [handleGoBack]);
+
   const sendSystemNotification = useCallback((title: string, body: string) => {
     try {
+      const bridge = (
+        window as unknown as {
+          AurexNativeWidget?: { showInstantNotification?: (id: number, t: string, b: string) => void };
+        }
+      ).AurexNativeWidget;
+      if (bridge?.showInstantNotification) {
+        bridge.showInstantNotification(Math.floor(Date.now() % 100000), title, body);
+        return;
+      }
       if (typeof window === 'undefined' || !('Notification' in window)) return;
+      const fireSwOrWeb = () => {
+        if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.ready
+            .then((reg) =>
+              reg.showNotification(title, {
+                body,
+                icon: './aurex-logo.png',
+                dir: 'rtl',
+                lang: 'ar',
+              })
+            )
+            .catch(() => {
+              try {
+                new Notification(title, { body });
+              } catch {
+                // ignore
+              }
+            });
+        } else {
+          new Notification(title, { body });
+        }
+      };
       if (Notification.permission === 'granted') {
-        new Notification(title, { body });
+        fireSwOrWeb();
       } else if (Notification.permission === 'default') {
         Notification.requestPermission().then((perm) => {
-          if (perm === 'granted') new Notification(title, { body });
+          if (perm === 'granted') fireSwOrWeb();
         });
       }
     } catch {
@@ -298,25 +369,95 @@ export default function App() {
     [analytics.alerts]
   );
 
-  // Sync live Balance & Today's Spent to native Android Home Screen Widget
+  // Sync live Balance & Today's Spent to native Android Widget + Schedule OS-Level Background Alarms (fire even when app is CLOSED!)
   useEffect(() => {
     try {
-      const bridge = (window as unknown as { AurexNativeWidget?: { updateStats?: (b: string, t: string) => void } })
-        .AurexNativeWidget;
-      if (!bridge?.updateStats) return;
-      const totalBal = wallets.reduce((s, w) => s + w.balance, 0);
-      const todayStr = new Date().toISOString().slice(0, 10);
-      const todaySpent = transactions
-        .filter((t) => t.type === 'expense' && t.date === todayStr)
-        .reduce((s, t) => s + t.amount, 0);
-      bridge.updateStats(
-        `${totalBal.toLocaleString('ar-EG')} ${settings.currency}`,
-        `${todaySpent.toLocaleString('ar-EG')} ${settings.currency}`
-      );
+      const bridge = (
+        window as unknown as {
+          AurexNativeWidget?: {
+            updateStats?: (b: string, t: string) => void;
+            scheduleNotification?: (id: number, ms: number, title: string, body: string) => void;
+          };
+        }
+      ).AurexNativeWidget;
+      if (!bridge) return;
+      if (bridge.updateStats) {
+        const totalBal = wallets.reduce((s, w) => s + w.balance, 0);
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const todaySpent = transactions
+          .filter((t) => t.type === 'expense' && t.category !== 'transfer' && t.date === todayStr)
+          .reduce((s, t) => s + t.amount, 0);
+        bridge.updateStats(
+          `${totalBal.toLocaleString('ar-EG')} ${settings.currency}`,
+          `${todaySpent.toLocaleString('ar-EG')} ${settings.currency}`
+        );
+      }
+
+      if (bridge.scheduleNotification) {
+        const now = Date.now();
+        // 1. Schedule upcoming unpaid obligations (9:00 AM on due date & 2 days prior)
+        obligations
+          .filter((o) => o.status !== 'paid' && o.due_date)
+          .slice(0, 15)
+          .forEach((o) => {
+            const dueMs = new Date(`${o.due_date}T09:00:00`).getTime();
+            const twoDaysBefore = dueMs - 2 * 86400000;
+            if (dueMs > now) {
+              bridge.scheduleNotification!(
+                10000 + o.id,
+                dueMs,
+                `تذكير سداد اليوم: ${o.title} ⏰`,
+                `المبلغ المستحق ${formatMoney(o.amount, settings.currency)} — اضغط لفتح Aurex`
+              );
+            }
+            if (twoDaysBefore > now) {
+              bridge.scheduleNotification!(
+                20000 + o.id,
+                twoDaysBefore,
+                `قسط قادم خلال يومين: ${o.title} 📅`,
+                `قيمة القسط ${formatMoney(o.amount, settings.currency)} يوم ${o.due_date}`
+              );
+            }
+          });
+
+        // 2. Schedule next Cairo Gold Market Open (10:00 AM) & Close (9:00 PM) alerts
+        const nextHour = (hour: number) => {
+          const d = new Date();
+          d.setHours(hour, 0, 0, 0);
+          if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+          return d.getTime();
+        };
+        bridge.scheduleNotification(
+          30001,
+          nextHour(10),
+          'افتتاح سوق الذهب والدولار في القاهرة 🟡',
+          'اضغط لمتابعة أحدث أسعار عيار 21 و24 والدولار اليوم في Aurex'
+        );
+        bridge.scheduleNotification(
+          30002,
+          nextHour(21),
+          'إغلاق سوق الذهب في القاهرة 🔔',
+          'اضغط لمراجعة ملخص حركة أسعار الذهب والدولار اليوم'
+        );
+
+        // 3. Schedule next Monthly Salary Payday alert (9:00 AM)
+        if (settings.salary_day >= 1 && settings.salary_day <= 31) {
+          const sal = new Date();
+          sal.setDate(Math.min(settings.salary_day, 28));
+          sal.setHours(9, 0, 0, 0);
+          if (sal.getTime() <= now) sal.setMonth(sal.getMonth() + 1);
+          bridge.scheduleNotification(
+            30003,
+            sal.getTime(),
+            'يوم المرتب الشهري! 💰',
+            'تم تجهيز تسميع المرتب وأقساط كروت المشتريات التلقائية في Aurex'
+          );
+        }
+      }
     } catch {
       // ignore
     }
-  }, [wallets, transactions, settings.currency]);
+  }, [wallets, transactions, obligations, settings.currency, settings.salary_day]);
 
   const handleAddTransaction = async (tx: Omit<Transaction, 'id' | 'user_id' | 'created_at'>) => {
     await dataService.addTransaction(tx);
@@ -560,7 +701,10 @@ export default function App() {
     <div className="min-h-screen text-slate-100 flex">
       <Sidebar
         activeTab={activeTab}
-        onSelect={setActiveTab}
+        onSelect={navigateToTab}
+        onBack={() => {
+          handleGoBack();
+        }}
         onOpenAlerts={() => setDrawerPayload({ kind: 'alerts' })}
         onOpenSearch={() => setSearchOpen(true)}
         onLogout={handleLogout}

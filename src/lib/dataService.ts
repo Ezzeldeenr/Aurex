@@ -344,43 +344,26 @@ interface LocalStore {
 function getLocalStore(): LocalStore {
   const existing = localStorage.getItem(LS_KEY);
   if (existing) return JSON.parse(existing);
-  const now = new Date();
-  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const d = (day: number) => `${ym}-${String(Math.min(day, 28)).padStart(2, '0')}`;
-  const soon = new Date(now.getTime() + 3 * 86400000).toISOString().slice(0, 10);
+  // Fresh install starts 100% clean (zero sample data); existing users keep all their data on update!
   const initial: LocalStore = {
-    nextId: 200,
-    settings: { ...DEFAULT_SETTINGS },
+    nextId: 100,
+    settings: { ...DEFAULT_SETTINGS, monthly_income_goal: 0 },
     wallets: [
-      { id: 1, user_id: 1, name: 'المحفظة النقدية (كاش)', wallet_type: 'cash', balance: 4200, color: '#10b981', is_default: 1 },
-      { id: 2, user_id: 1, name: 'الحساب البنكي', wallet_type: 'bank', balance: 28500, color: '#3b82f6', is_default: 0 },
-      { id: 3, user_id: 1, name: 'إنستا باي (InstaPay)', wallet_type: 'instapay', balance: 6800, color: '#8b5cf6', is_default: 0 },
-      { id: 4, user_id: 1, name: 'فودافون كاش', wallet_type: 'vodafone_cash', balance: 1950, color: '#ef4444', is_default: 0 },
+      { id: 1, user_id: 1, name: 'المحفظة النقدية (كاش)', wallet_type: 'cash', balance: 0, color: '#10b981', is_default: 1 },
+      { id: 2, user_id: 1, name: 'الحساب البنكي', wallet_type: 'bank', balance: 0, color: '#3b82f6', is_default: 0 },
     ],
-    obligations: [
-      { id: 1, user_id: 1, title: 'قسط الموبايل الشهري', obligation_type: 'installment', amount: 1450, due_date: soon, person_or_entity: 'فاليو / البنك', remaining_months: 6, status: 'pending', notes: '' },
-      { id: 2, user_id: 1, title: 'جمعية الشغل الشهرية', obligation_type: 'gameya', amount: 2000, due_date: soon, person_or_entity: 'زملاء العمل', remaining_months: 4, status: 'pending', notes: '' },
-    ],
-    transactions: [
-      { id: 1, user_id: 1, wallet_id: 2, type: 'income', amount: 18000, category: 'salary', description: 'مرتب الشهر الأساسي', date: d(1), source: 'manual', created_at: new Date().toISOString() },
-      { id: 2, user_id: 1, wallet_id: 3, type: 'income', amount: 4500, category: 'freelance', description: 'مشروع جانبي', date: d(3), source: 'manual', created_at: new Date().toISOString() },
-      { id: 3, user_id: 1, wallet_id: 2, type: 'expense', amount: 4500, category: 'housing', description: 'إيجار الشقة', date: d(2), source: 'manual', created_at: new Date().toISOString() },
-      { id: 4, user_id: 1, wallet_id: 1, type: 'expense', amount: 1850, category: 'groceries', description: 'مشتريات السوبر ماركت', date: d(3), source: 'nlp', created_at: new Date().toISOString() },
-      { id: 5, user_id: 1, wallet_id: 4, type: 'expense', amount: 650, category: 'bills', description: 'كهرباء ومياه وغاز', date: d(4), source: 'ocr', created_at: new Date().toISOString() },
-    ],
-    budgets: [
-      { id: 1, user_id: 1, category: 'food', monthly_limit: 1500, alert_threshold: 0.8, month: ym },
-      { id: 2, user_id: 1, category: 'groceries', monthly_limit: 3000, alert_threshold: 0.8, month: ym },
-      { id: 3, user_id: 1, category: 'bills', monthly_limit: 1000, alert_threshold: 0.8, month: ym },
-    ],
-    goals: [
-      { id: 1, user_id: 1, title: 'صندوق الطوارئ (3 شهور)', target_amount: 50000, current_amount: 18500, deadline: `${now.getFullYear() + 1}-06-01`, color: '#10b981' },
-    ],
-    investments: [
-      { id: 1, user_id: 1, name: 'سبيكة ذهب عيار 24 (جرام)', asset_type: 'gold', quantity: 10, buy_price: 4100, current_price: 4450, notes: 'ادخار طويل الأجل', updated_at: new Date().toISOString() },
-    ],
+    obligations: [],
+    transactions: [],
+    budgets: [],
+    goals: [],
+    investments: [],
+    gameyat: [],
+    personal_debts: [],
+    credit_cards: [],
+    credit_card_installments: [],
+    recurring_bills: [],
     chat: [
-      { id: 1, user_id: 1, role: 'assistant', content: 'أهلاً بك في ميزان! اسألني عن مصاريفك، محافظك، الأقساط القادمة، أو نصائح التوفير!', created_at: new Date().toISOString() },
+      { id: 1, user_id: 1, role: 'assistant', content: 'أهلاً بك في Aurex! ابدأ بإضافة رصيد محافظك أو تسجيل أول حركة بالصوت أو الكتابة.', created_at: new Date().toISOString() },
     ],
   };
   localStorage.setItem(LS_KEY, JSON.stringify(initial));

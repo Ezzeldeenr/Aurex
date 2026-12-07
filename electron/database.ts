@@ -631,7 +631,7 @@ export class AurexDatabase {
       ollama_url: 'http://localhost:11434',
       ollama_model: 'llama3.2',
       gemini_api_key: '',
-      monthly_income_goal: '20000',
+      monthly_income_goal: '0',
       supabase_url: '',
       supabase_anon_key: '',
     };
@@ -745,7 +745,7 @@ export class AurexDatabase {
        VALUES (1, 1, 1, 1, 1, 0)`
     );
     this.ensureVitaCoreDefaults();
-    this.seedUserDefaults(1, 'مالك Aurex', 'pro', true);
+    this.seedUserDefaults(1, 'مالك Aurex', 'pro', false);
     this.logAudit(1, 'مالك Aurex', 'super_admin', 'SYSTEM_INIT', 'security', 'تم تهيئة Aurex بنظام VitaCore RBAC + Financial RLS + Sync');
   }
 

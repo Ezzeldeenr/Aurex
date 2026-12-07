@@ -152,3 +152,42 @@ self.addEventListener('fetch', (event) => {
     })
   );
 });
+
+// Background Web Push Notifications for iPhone iOS 16.4+ PWA & Web (works even when app is CLOSED!)
+self.addEventListener('push', (event) => {
+  let payload = { title: 'Aurex — تنبيه مالي', body: 'لديك تحديث جديد في حسابك' };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      if (parsed && (parsed.title || parsed.body)) payload = parsed;
+    }
+  } catch {
+    if (event.data) payload.body = event.data.text();
+  }
+  event.waitUntil(
+    self.registration.showNotification(payload.title || 'Aurex', {
+      body: payload.body || '',
+      icon: toScoped('aurex-logo.png'),
+      badge: toScoped('aurex-logo.png'),
+      dir: 'rtl',
+      lang: 'ar',
+      vibrate: [200, 100, 200],
+      data: { url: BASE_URL },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || BASE_URL;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url.startsWith(BASE_URL) && 'focus' in client) {
+          return client.focus();
+        }
+      }
+      return self.clients.openWindow(targetUrl);
+    })
+  );
+});

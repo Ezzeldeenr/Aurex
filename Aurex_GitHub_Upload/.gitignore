@@ -1,0 +1,19 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+dist-electron/
+release/
+
+# Android Build & Signing Secrets
+android/.gradle/
+android/build/
+android/app/build/
+android/app/aurex-release.keystore
+android/local.properties
+
+# Large Local Installers & Recordings
+resources/installers/*.exe
+*.mp4
+*.log
+.DS_Store
+Thumbs.db

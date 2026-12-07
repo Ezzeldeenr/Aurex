@@ -11,6 +11,7 @@ import {
   Tag,
   TrendingUp,
   Bell,
+  ArrowRight,
 } from 'lucide-react';
 import {
   ASSET_TYPE_LABELS,
@@ -532,22 +533,46 @@ export const DetailDrawer: React.FC<DetailDrawerProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/70 backdrop-blur-sm">
-      <div className="flex-1" onClick={onClose} />
-      <div className="w-full max-w-md bg-slate-900 border-r border-slate-800 h-full flex flex-col shadow-2xl">
-        <div className="flex items-center justify-between p-5 border-b border-slate-800">
-          <h3 className="text-base font-extrabold text-white flex items-center gap-2">
-            {payload.kind === 'alerts' && <Bell className="w-5 h-5 text-amber-400" />}
-            <span>{headerTitle}</span>
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/75 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md bg-slate-900 border-r border-slate-800 h-full flex flex-col shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2 px-4 border-b border-slate-800 bg-slate-950/90 safe-top-header shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-extrabold flex items-center gap-1.5 transition shrink-0"
+          >
+            <ArrowRight className="w-4 h-4" />
+            <span>رجوع</span>
+          </button>
+          <h3 className="text-sm font-extrabold text-white flex items-center gap-1.5 truncate">
+            {payload.kind === 'alerts' && <Bell className="w-4 h-4 text-amber-400 shrink-0" />}
+            <span className="truncate">{headerTitle}</span>
           </h3>
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+            aria-label="إغلاق"
+            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto p-5">{content}</div>
+        <div className="flex-1 overflow-y-auto p-4 pb-6">{content}</div>
+        <div className="p-3 border-t border-slate-800 bg-slate-950/90 safe-bottom-nav shrink-0 lg:hidden">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-extrabold transition"
+          >
+            إغلاق والعودة
+          </button>
+        </div>
       </div>
     </div>
   );

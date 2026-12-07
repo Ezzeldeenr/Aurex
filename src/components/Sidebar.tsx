@@ -28,6 +28,7 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Mic,
+  ArrowRight,
 } from 'lucide-react';
 import { AuthUser } from '../types';
 
@@ -52,6 +53,7 @@ export type TabId =
 interface SidebarProps {
   activeTab: TabId;
   onSelect: (tab: TabId) => void;
+  onBack?: () => void;
   onOpenAlerts: () => void;
   onOpenSearch: () => void;
   onLogout: () => void;
@@ -65,6 +67,7 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   activeTab,
   onSelect,
+  onBack,
   onOpenAlerts,
   onOpenSearch,
   onLogout,
@@ -363,14 +366,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </aside>
 
-      {/* Mobile Clean Top Header Bar */}
+      {/* Mobile Clean Top Header Bar with Clear Back Button on Sub-Screens */}
       <header className="lg:hidden fixed top-0 inset-x-0 z-30 bg-slate-950/95 backdrop-blur-xl border-b border-slate-800/90 px-3.5 flex items-center justify-between safe-top-header">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img
-            src="./aurex-logo.png"
-            alt="Aurex"
-            className="w-8 h-8 rounded-xl border border-amber-500/40 shrink-0"
-          />
+        <div className="flex items-center gap-2 min-w-0">
+          {activeTab !== 'dashboard' && onBack ? (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="رجوع"
+              className="px-2.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-amber-500/35 text-amber-300 text-xs font-extrabold flex items-center gap-1 shrink-0 active:scale-95 transition"
+            >
+              <ArrowRight className="w-4 h-4" />
+              <span>رجوع</span>
+            </button>
+          ) : (
+            <img
+              src="./aurex-logo.png"
+              alt="Aurex"
+              className="w-8 h-8 rounded-xl border border-amber-500/40 shrink-0"
+            />
+          )}
           <div className="min-w-0">
             <p className="text-sm font-extrabold text-white truncate leading-tight">{activeTitle}</p>
             <p className="text-[10px] text-amber-400 font-bold">Aurex</p>
