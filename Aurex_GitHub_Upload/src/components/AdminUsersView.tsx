@@ -164,6 +164,8 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
   const [plan, setPlan] = useState<'free' | 'pro'>('free');
   const [maxLimit, setMaxLimit] = useState('0');
   const [msg, setMsg] = useState('');
+  const [proKeyMonths, setProKeyMonths] = useState<1 | 3 | 6 | 12>(1);
+  const [generatedProKey, setGeneratedProKey] = useState('');
 
   // License form
   const [activationCode, setActivationCode] = useState('');
@@ -492,13 +494,12 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
         </div>
       </div>
 
-      {/* Section Tabs */}
+      {/* Section Tabs (App License Lock removed — Pro keys managed cleanly inside Users tab!) */}
       <div className="flex flex-wrap gap-2">
         {(
           [
-            { id: 'users', label: 'سجل المستخدمين و Financial RLS', icon: <Users className="w-4 h-4" /> },
+            { id: 'users', label: 'سجل المستخدمين واشتراكات Pro', icon: <Users className="w-4 h-4" /> },
             { id: 'permissions', label: 'مصفوفة الصلاحيات التفصيلية', icon: <Shield className="w-4 h-4" /> },
-            { id: 'license', label: 'التراخيص والحماية (Anti-Piracy)', icon: <KeyRound className="w-4 h-4" /> },
             { id: 'sync', label: 'الربط والمزامنة (Tailscale / OneDrive)', icon: <Wifi className="w-4 h-4" /> },
             { id: 'audit', label: `سجل الرقابة والتدقيق (${logs.length})`, icon: <Activity className="w-4 h-4" /> },
           ] as const
@@ -527,9 +528,60 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
         </div>
       )}
 
-      {/* ==================== TAB 1: USERS & FINANCIAL RLS (VitaCore Style) ==================== */}
+      {/* ==================== TAB 1: USERS & PRO SUBSCRIPTIONS ==================== */}
       {section === 'users' && (
         <div className="space-y-5">
+          {/* Super-Admin-Only Monthly Pro Key Issuer */}
+          <div className="bg-gradient-to-l from-amber-950/35 via-slate-900 to-slate-900 border border-amber-500/35 rounded-2xl p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-amber-300 flex items-center gap-2">
+                  <KeyRound className="w-4 h-4" />
+                  <span>إصدار كود اشتراك Aurex Pro (للأدمن فقط)</span>
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  البرنامج مفتوح مجاناً مدى الحياة — هذا الكود يفتح مميزات Pro للمدة التي تحددها فقط.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={proKeyMonths}
+                  onChange={(e) => setProKeyMonths(Number(e.target.value) as 1 | 3 | 6 | 12)}
+                  className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none"
+                >
+                  <option value={1}>شهر واحد (30 يوماً)</option>
+                  <option value={3}>3 شهور (90 يوماً)</option>
+                  <option value={6}>6 شهور (180 يوماً)</option>
+                  <option value={12}>سنة كاملة (12 شهراً)</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setGeneratedProKey(generateAurexLicenseKey(proKeyMonths))}
+                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition"
+                >
+                  إصدار كود Pro
+                </button>
+              </div>
+            </div>
+            {generatedProKey && (
+              <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-950 border border-amber-500/40">
+                <code className="text-sm font-mono font-extrabold text-amber-300 tracking-wider" dir="ltr">
+                  {generatedProKey}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(generatedProKey);
+                    setMsg('تم نسخ كود اشتراك Pro بنجاح ✓');
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white"
+                >
+                  نسخ الكود
+                </button>
+              </div>
+            )}
+          </div>
+
           {/* Top Action Bar */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
             <div>

@@ -152,8 +152,44 @@ export const Dashboard: React.FC<DashboardProps> = ({
       (a) => a.severity === 'critical' || a.severity === 'warning'
     );
 
-    return { invTotal, invProfit: invTotal - invCost, pieData, barData, urgentAlerts };
-  }, [analytics, investments]);
+    // 1. Safe-to-Spend Daily Budget until next Salary Payday
+    const totalWalletBal = wallets.reduce((s, w) => s + w.balance, 0);
+    const unpaidObligationsTotal = obligations
+      .filter((o) => o.status !== 'paid')
+      .reduce((s, o) => s + o.amount, 0);
+    const now = new Date();
+    const payDay = Math.min(28, Math.max(1, settings.salary_day || 1));
+    const nextPay = new Date(now.getFullYear(), now.getMonth(), payDay);
+    if (nextPay.getTime() <= now.getTime()) {
+      nextPay.setMonth(nextPay.getMonth() + 1);
+    }
+    const daysToPayday = Math.max(1, Math.ceil((nextPay.getTime() - now.getTime()) / 86400000));
+    const safePool = Math.max(0, totalWalletBal - unpaidObligationsTotal);
+    const safeToSpendToday = Math.round(safePool / daysToPayday);
+
+    // 2. Month-over-Month Expense Comparison (▲ / ▼ %)
+    const prevDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const prevYm = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+    const prevMonthExpense = transactions
+      .filter((t) => t.type === 'expense' && t.source !== 'transfer' && t.date.startsWith(prevYm))
+      .reduce((s, t) => s + t.amount, 0);
+    const momPct =
+      prevMonthExpense > 0
+        ? Math.round(((analytics.totalExpense - prevMonthExpense) / prevMonthExpense) * 100)
+        : null;
+
+    return {
+      invTotal,
+      invProfit: invTotal - invCost,
+      pieData,
+      barData,
+      urgentAlerts,
+      safeToSpendToday,
+      daysToPayday,
+      totalWalletBal,
+      momPct,
+    };
+  }, [analytics, investments, wallets, obligations, settings.salary_day, transactions]);
 
   return (
     <div className="space-y-4 lg:space-y-6">
@@ -512,8 +548,46 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
       )}
 
-      {/* Natural Language & Voice Quick Add + Transfers */}
-      <QuickAddBar currency={currency} wallets={wallets} onAdd={onAddTransaction} onTransfer={onTransfer} />
+      {/* Safe-to-Spend Daily Budget Pill (Clean 1-row financial compass) */}
+      <div className="bg-gradient-to-l from-amber-950/35 via-slate-900 to-slate-900 border border-amber-500/30 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-300 shrink-0">
+            <Sparkles className="w-4 h-4" />
+          </div>
+          <div>
+            <p className="text-[11px] text-slate-400 font-semibold">
+              مسموح لك تصرف النهارده بأمان (متبقي {stats.daysToPayday} يوم على المرتب)
+            </p>
+            <p className="text-base sm:text-lg font-extrabold text-amber-300">
+              {formatMoney(stats.safeToSpendToday, currency)} <span className="text-[11px] font-normal text-slate-400">/ يوم</span>
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {stats.momPct !== null && (
+            <span
+              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold border ${
+                stats.momPct <= 0
+                  ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                  : 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+              }`}
+            >
+              {stats.momPct <= 0
+                ? `▼ أقل ${Math.abs(stats.momPct)}% من الشهر الماضي`
+                : `▲ أعلى ${stats.momPct}% من الشهر الماضي`}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Natural Language & Voice Quick Add + One-Tap Quick Chips + Transfers */}
+      <QuickAddBar
+        currency={currency}
+        wallets={wallets}
+        recentTransactions={transactions}
+        onAdd={onAddTransaction}
+        onTransfer={onTransfer}
+      />
 
       {/* Smart Consumption Alerts Strip */}
       {analytics.alerts.length > 0 && (

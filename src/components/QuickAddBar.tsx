@@ -6,6 +6,7 @@ import { formatMoney, getCategoryMeta, Transaction, Wallet } from '../types';
 interface QuickAddBarProps {
   currency: string;
   wallets?: Wallet[];
+  recentTransactions?: Transaction[];
   onAdd: (tx: Omit<Transaction, 'id' | 'user_id' | 'created_at'>) => Promise<void>;
   onTransfer?: (fromId: number, toId: number, amount: number, note?: string) => Promise<void>;
 }
@@ -39,6 +40,7 @@ interface SpeechRecognitionLike {
 export const QuickAddBar: React.FC<QuickAddBarProps> = ({
   currency,
   wallets = [],
+  recentTransactions = [],
   onAdd,
   onTransfer,
 }) => {
@@ -55,6 +57,29 @@ export const QuickAddBar: React.FC<QuickAddBarProps> = ({
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const silenceTimerRef = useRef<number | null>(null);
   const latestTextRef = useRef('');
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  // Smart One-Tap Quick Chips (learns top 4 frequent expenses automatically, with smart Egyptian defaults)
+  const quickChips = useMemo(() => {
+    const counts = new Map<string, { label: string; amount: number; category: string; count: number }>();
+    for (const tx of recentTransactions) {
+      if (tx.type !== 'expense' || tx.source === 'transfer') continue;
+      const key = `${tx.description.trim().slice(0, 18)}_${tx.amount}`;
+      const cur = counts.get(key);
+      if (cur) cur.count += 1;
+      else counts.set(key, { label: tx.description.trim().slice(0, 18), amount: tx.amount, category: tx.category, count: 1 });
+    }
+    const top = Array.from(counts.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 4);
+    if (top.length >= 3) return top;
+    return [
+      { label: 'قهوة', amount: 50, category: 'food', count: 1 },
+      { label: 'مواصلات', amount: 40, category: 'transport', count: 1 },
+      { label: 'بنزين', amount: 300, category: 'transport', count: 1 },
+      { label: 'سوبر ماركت', amount: 250, category: 'groceries', count: 1 },
+    ];
+  }, [recentTransactions]);
 
   const parsedTransfer = useMemo(() => parseArabicTransfer(text, wallets), [text, wallets]);
   const parsed = useMemo(() => (parsedTransfer ? null : parseArabicTransaction(text)), [text, parsedTransfer]);
@@ -171,54 +196,61 @@ export const QuickAddBar: React.FC<QuickAddBarProps> = ({
     };
     const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setVoiceError('استخدم زر الميكروفون في كيبورد الموبايل للإملاء الصوتي الفوري بدون إنترنت.');
+      inputRef.current?.focus();
+      setVoiceError('اضغط زر المايك في كيبورد الموبايل للإملاء الصوتي الفوري.');
       return;
     }
 
-    const rec = new SpeechRec();
-    rec.lang = 'ar-EG';
-    rec.interimResults = true;
-    rec.continuous = false;
-    rec.maxAlternatives = 1;
+    try {
+      const rec = new SpeechRec();
+      rec.lang = 'ar-EG';
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 1;
 
-    rec.onresult = (event) => {
-      let combined = '';
-      for (let i = 0; i < event.results.length; i++) {
-        combined += event.results[i]?.[0]?.transcript || '';
-      }
-      if (combined.trim()) {
-        setText(combined.trim());
-        latestTextRef.current = combined.trim();
-        setUsedVoice(true);
+      rec.onresult = (event) => {
+        let combined = '';
+        for (let i = 0; i < event.results.length; i++) {
+          combined += event.results[i]?.[0]?.transcript || '';
+        }
+        if (combined.trim()) {
+          setText(combined.trim());
+          latestTextRef.current = combined.trim();
+          setUsedVoice(true);
 
-        // Smart silence stop: 1.2s after speaking once a valid amount is heard!
+          clearSilenceTimer();
+          silenceTimerRef.current = window.setTimeout(() => {
+            try {
+              rec.stop();
+            } catch {
+              // ignore
+            }
+          }, 1200);
+        }
+      };
+      rec.onerror = () => {
         clearSilenceTimer();
-        silenceTimerRef.current = window.setTimeout(() => {
-          try {
-            rec.stop();
-          } catch {
-            // ignore
-          }
-        }, 1200);
-      }
-    };
-    rec.onerror = () => {
-      clearSilenceTimer();
-      setListening(false);
-      setVoiceError('تأكد من السماح بالميكروفون أو استخدم ميكروفون الكيبورد.');
-    };
-    rec.onend = () => {
-      clearSilenceTimer();
-      setListening(false);
-      if (autoSaveVoice && latestTextRef.current.trim()) {
-        executeText(latestTextRef.current, true);
-      }
-    };
+        setListening(false);
+        inputRef.current?.focus();
+        setVoiceError('اضغط المايك في كيبورد الموبايل أو اسمح بصلاحية الميكروفون.');
+      };
+      rec.onend = () => {
+        clearSilenceTimer();
+        setListening(false);
+        if (autoSaveVoice && latestTextRef.current.trim()) {
+          executeText(latestTextRef.current, true);
+        }
+      };
 
-    recognitionRef.current = rec;
-    latestTextRef.current = '';
-    setListening(true);
-    rec.start();
+      recognitionRef.current = rec;
+      latestTextRef.current = '';
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+      inputRef.current?.focus();
+      setVoiceError('اضغط زر المايك في كيبورد الأيفون/الموبايل للإملاء الصوتي الفوري.');
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -287,6 +319,7 @@ export const QuickAddBar: React.FC<QuickAddBarProps> = ({
         </button>
 
         <input
+          ref={inputRef}
           type="text"
           value={text}
           onChange={(e) => {
@@ -349,22 +382,55 @@ export const QuickAddBar: React.FC<QuickAddBarProps> = ({
         </div>
       )}
 
-      {/* Quick examples */}
+      {/* One-Tap Quick Chips + Examples */}
       {!text && (
-        <div className="mt-2.5 flex flex-wrap gap-1.5">
-          {EXAMPLES.map((ex) => (
-            <button
-              key={ex}
-              type="button"
-              onClick={() => {
-                setText(ex);
-                latestTextRef.current = ex;
-              }}
-              className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
-            >
-              {ex}
-            </button>
-          ))}
+        <div className="mt-2.5 space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-bold text-amber-400 ml-1">تسجيل بلمسة واحدة:</span>
+            {quickChips.map((chip) => (
+              <button
+                key={`${chip.label}_${chip.amount}`}
+                type="button"
+                disabled={saving}
+                onClick={async () => {
+                  setSaving(true);
+                  try {
+                    await onAdd({
+                      wallet_id: selectedWalletId ? Number(selectedWalletId) : undefined,
+                      type: 'expense',
+                      amount: chip.amount,
+                      category: chip.category,
+                      description: chip.label,
+                      date: new Date().toISOString().slice(0, 10),
+                      source: 'manual',
+                    });
+                    setFlashMsg(`تم تسجيل ${chip.label} (${formatMoney(chip.amount, currency)}) ✓`);
+                    setTimeout(() => setFlashMsg(''), 2500);
+                  } finally {
+                    setSaving(false);
+                  }
+                }}
+                className="text-[11px] px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 font-bold active:scale-95 transition"
+              >
+                + {chip.label} ({chip.amount})
+              </button>
+            ))}
+          </div>
+          <div className="hidden sm:flex flex-wrap gap-1.5">
+            {EXAMPLES.map((ex) => (
+              <button
+                key={ex}
+                type="button"
+                onClick={() => {
+                  setText(ex);
+                  latestTextRef.current = ex;
+                }}
+                className="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition"
+              >
+                {ex}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>

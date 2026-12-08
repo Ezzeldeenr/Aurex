@@ -5,8 +5,6 @@ import {
   User,
   ShieldCheck,
   ArrowLeft,
-  ShieldAlert,
-  MessageCircle,
   Fingerprint,
   Eye,
   EyeOff,
@@ -24,7 +22,6 @@ import {
   parsePairingPayload,
   resolveMobileServerUrl,
 } from '../lib/dataService';
-import { buildWhatsAppProUrl } from '../lib/license';
 import { hasEnrolledBiometric, verifyBiometric } from '../lib/biometricAuth';
 
 interface AuthScreenProps {
@@ -60,21 +57,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess, onRegist
   const [passcodeInput, setPasscodeInput] = useState('');
   const [passcodeError, setPasscodeError] = useState('');
 
-  // Anti-Piracy Activation Gate (when is_activated === 0)
-  const [isActivated, setIsActivated] = useState(true);
-  const [hardwareId, setHardwareId] = useState('');
-  const [activationInput, setActivationInput] = useState('');
-  const [activationError, setActivationError] = useState('');
-
+  // App is 100% free forever (no full-screen activation lock; keys only unlock optional Pro features!)
   useEffect(() => {
     bootstrapPairingFromUrl();
     setBioReady(Boolean(hasEnrolledBiometric()));
-    dataService.getLicenseSettings().then((lic) => {
-      if (lic) {
-        setIsActivated(Boolean(lic.is_activated));
-        setHardwareId(lic.hardware_id || '');
-      }
-    });
     if (isElectron) {
       dataService.getSyncTopology().then((t) => {
         setPcTopo(t);
@@ -84,18 +70,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess, onRegist
       });
     }
   }, [isElectron]);
-
-  const handleActivate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setActivationError('');
-    const res = await dataService.activateLicenseCode(activationInput);
-    if (res.ok) {
-      setIsActivated(true);
-      setActivationInput('');
-    } else {
-      setActivationError(res.error || 'كود التفعيل غير صحيح.');
-    }
-  };
 
   const completeLoginFlow = async (em: string, pw: string) => {
     setError('');
@@ -150,60 +124,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess, onRegist
       }
     }
   };
-
-  // Full-Screen Anti-Piracy Activation Lock Screen (same as VitaCore lock test!)
-  if (!isActivated) {
-    return (
-      <div className="min-h-screen flex items-center justify-center p-6 bg-slate-950">
-        <div className="w-full max-w-md bg-slate-900 border border-amber-500/40 rounded-3xl p-8 shadow-2xl space-y-5 text-center">
-          <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mx-auto">
-            <ShieldAlert className="w-8 h-8 text-amber-400" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-extrabold text-white">تفعيل ترخيص Aurex</h1>
-            <p className="text-xs text-slate-400 mt-1">
-              النظام مقفول حالياً لحماية الترخيص. أدخل كود التفعيل المعتمد لفتح النظام.
-            </p>
-          </div>
-          {hardwareId && (
-            <div className="p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-xs font-mono text-amber-300">
-              Hardware ID: {hardwareId}
-            </div>
-          )}
-          <form onSubmit={handleActivate} className="space-y-3 text-right">
-            <input
-              type="password"
-              required
-              autoComplete="off"
-              value={activationInput}
-              onChange={(e) => setActivationInput(e.target.value)}
-              placeholder="أدخل كود التفعيل (مُخفى للأمان)..."
-              dir="ltr"
-              className="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl px-4 py-3 text-sm text-white font-mono text-center tracking-widest outline-none"
-            />
-            {activationError && (
-              <p className="text-xs font-bold text-rose-400 text-center">{activationError}</p>
-            )}
-            <button
-              type="submit"
-              className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm transition"
-            >
-              تفعيل وفتح النظام
-            </button>
-          </form>
-          <a
-            href={buildWhatsAppProUrl('طلب تفعيل Aurex', hardwareId)}
-            target="_blank"
-            rel="noreferrer"
-            className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs flex items-center justify-center gap-2 transition"
-          >
-            <MessageCircle className="w-4 h-4" />
-            <span>طلب كود التفعيل عبر واتساب (01016047775)</span>
-          </a>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen flex items-center justify-center p-6 bg-slate-950 relative">

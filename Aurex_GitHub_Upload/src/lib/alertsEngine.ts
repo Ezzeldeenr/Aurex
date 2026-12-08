@@ -62,7 +62,8 @@ export function analyzeConsumption(
   const daysElapsed = Math.max(1, now.getDate());
   const daysRemaining = Math.max(0, daysInMonth - daysElapsed);
 
-  const monthTx = transactions.filter((t) => t.date.startsWith(month) && t.category !== 'transfer');
+  // Exclude ONLY internal wallet-to-wallet transfers (source === 'transfer'); external transfers count under 'التحويلات'!
+  const monthTx = transactions.filter((t) => t.date.startsWith(month) && t.source !== 'transfer');
   const incomeTx = monthTx.filter((t) => t.type === 'income');
   const expenseTx = monthTx.filter((t) => t.type === 'expense');
 

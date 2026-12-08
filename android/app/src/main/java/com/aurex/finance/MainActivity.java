@@ -157,7 +157,19 @@ public class MainActivity extends BridgeActivity {
 
                         @Override
                         public void onError(int error) {
-                            emitJs("window.__aurexVoiceEnd && window.__aurexVoiceEnd();");
+                            String msg = "";
+                            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                                msg = "لم ألتقط كلاماً واضحاً — قرّب المايك وتحدث بوضوح";
+                            } else if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+                                msg = "تأكد من الاتصال بالإنترنت أو استخدم مايك الكيبورد";
+                            } else if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                                msg = "اسمح بصلاحية الميكروفون من إعدادات التطبيق";
+                            }
+                            if (!msg.isEmpty()) {
+                                emitJs("window.__aurexVoiceError && window.__aurexVoiceError(" + JSONObject.quote(msg) + ");");
+                            } else {
+                                emitJs("window.__aurexVoiceEnd && window.__aurexVoiceEnd();");
+                            }
                         }
 
                         @Override public void onEvent(int eventType, Bundle params) {}
@@ -166,10 +178,11 @@ public class MainActivity extends BridgeActivity {
                     Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                     intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                     intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG");
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-EG");
                     intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-                    intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
-                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L);
-                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L);
+                    intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1300L);
+                    intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1100L);
                     inlineSpeech.startListening(intent);
                 } catch (Exception e) {
                     emitJs("window.__aurexVoiceError && window.__aurexVoiceError('تعذر تشغيل الميكروفون الفوري');");

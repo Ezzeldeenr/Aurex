@@ -16,7 +16,6 @@ import {
   Shield,
   LogOut,
   Wifi,
-  KeyRound,
   X,
   Eye,
   EyeOff,
@@ -133,7 +132,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       ? [
           {
             id: 'admin' as TabId,
-            matchTabs: ['admin', 'license', 'sync', 'backup'] as TabId[],
+            matchTabs: ['admin', 'sync', 'backup'] as TabId[],
             label: 'الإدارة والربط والنسخ',
             icon: <Shield className="w-4 h-4 shrink-0 text-amber-400" />,
           },
@@ -168,8 +167,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     ...(isSuperAdmin
       ? [
           { id: 'sync' as TabId, label: 'الربط (Tailscale)', icon: <Wifi className="w-5 h-5" />, tone: 'text-emerald-300 bg-emerald-500/15' },
-          { id: 'admin' as TabId, label: 'المستخدمون و RLS', icon: <Shield className="w-5 h-5" />, tone: 'text-amber-300 bg-amber-500/15' },
-          { id: 'license' as TabId, label: 'التراخيص والحماية', icon: <KeyRound className="w-5 h-5" />, tone: 'text-amber-300 bg-amber-500/15' },
+          { id: 'admin' as TabId, label: 'المستخدمون و Pro', icon: <Shield className="w-5 h-5" />, tone: 'text-amber-300 bg-amber-500/15' },
         ]
       : []),
     { id: 'settings', label: 'الإعدادات والبصمة', icon: <Settings className="w-5 h-5" />, tone: 'text-slate-200 bg-slate-800' },

@@ -344,7 +344,7 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle('app:getVersionInfo', () => ({
-    version: app.getVersion() || '2.6.0',
+    version: app.getVersion() || '2.7.0',
     platform: process.platform,
     arch: process.arch,
   }));

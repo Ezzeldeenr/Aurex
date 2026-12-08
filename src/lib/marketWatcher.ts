@@ -2,6 +2,7 @@ export interface LiveMarketRates {
   usdToEgp: number;
   sarToEgp: number;
   eurToEgp: number;
+  xauUsd?: number;
   gold24Egp: number;
   gold21Egp: number;
   gold18Egp: number;
@@ -13,7 +14,72 @@ export interface LiveMarketRates {
   source: 'live' | 'cached';
 }
 
-export const RATES_LS_KEY = 'aurex_market_rates_v2';
+export interface GoldApiQuotaStatus {
+  month: string;
+  used: number;
+  limit: number;
+  remaining: number;
+  lastCallAt: number;
+}
+
+export const RATES_LS_KEY = 'aurex_market_rates_v3';
+const GOLD_API_QUOTA_KEY = 'aurex_gold_api_quota_v1';
+const GOLD_API_ENDPOINT = 'https://api.goldprice.dev/v1/spot/XAU-USD-SPOT';
+const GOLD_API_KEY = 'ga_live_iX9GXceHzl5a681aIZk5hBKXDm3bANKxd_JMzSRi';
+export const MAX_MONTHLY_GOLD_API_CALLS = 4500;
+// Minimum 10 minutes between automatic background refreshes (~144/day <= 4500/month)
+const AUTO_REFRESH_MIN_INTERVAL_MS = 10 * 60 * 1000;
+
+function currentYearMonth(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function getGoldApiQuotaStatus(): GoldApiQuotaStatus {
+  const ym = currentYearMonth();
+  try {
+    const raw = localStorage.getItem(GOLD_API_QUOTA_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.month === ym) {
+        const used = Math.max(0, Number(parsed.used) || 0);
+        return {
+          month: ym,
+          used,
+          limit: MAX_MONTHLY_GOLD_API_CALLS,
+          remaining: Math.max(0, MAX_MONTHLY_GOLD_API_CALLS - used),
+          lastCallAt: Number(parsed.lastCallAt) || 0,
+        };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return {
+    month: ym,
+    used: 0,
+    limit: MAX_MONTHLY_GOLD_API_CALLS,
+    remaining: MAX_MONTHLY_GOLD_API_CALLS,
+    lastCallAt: 0,
+  };
+}
+
+function recordGoldApiCall(): GoldApiQuotaStatus {
+  const st = getGoldApiQuotaStatus();
+  const next: GoldApiQuotaStatus = {
+    month: st.month,
+    used: st.used + 1,
+    limit: MAX_MONTHLY_GOLD_API_CALLS,
+    remaining: Math.max(0, MAX_MONTHLY_GOLD_API_CALLS - (st.used + 1)),
+    lastCallAt: Date.now(),
+  };
+  try {
+    localStorage.setItem(GOLD_API_QUOTA_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
 
 export function getCairoMarketStatus(): {
   isOpen: boolean;
@@ -62,10 +128,11 @@ export function loadCachedMarketRates(): LiveMarketRates {
     usdToEgp: 50.65,
     sarToEgp: 13.5,
     eurToEgp: 53.4,
-    gold24Egp: 4685,
-    gold21Egp: 4100,
-    gold18Egp: 3514,
-    goldPoundEgp: 32800,
+    xauUsd: 3770.66,
+    gold24Egp: 6140,
+    gold21Egp: 5373,
+    gold18Egp: 4605,
+    goldPoundEgp: 42984,
     deltaGold24: 0,
     deltaGold21: 0,
     deltaUsd: 0,
@@ -83,13 +150,22 @@ export function saveMarketRates(rates: LiveMarketRates): void {
 }
 
 /**
- * Fetches live USD/SAR/EUR & Gold XAU -> EGP rates, computes exact price deltas,
- * and returns any notification alerts (Market Open, Market Close, or Up/Down price swing!).
+ * Fetches live USD/SAR/EUR & real Gold Spot price via goldprice.dev (capped strictly at 4,500 calls/month),
+ * computes exact EGP prices (24K, 21K, 18K, Gold Pound) and price deltas, and fires notifications.
  */
 export async function refreshLiveMarketRates(
-  onNotify?: (title: string, body: string) => void
+  onNotify?: (title: string, body: string) => void,
+  force = false
 ): Promise<LiveMarketRates> {
   const prev = loadCachedMarketRates();
+  const quota = getGoldApiQuotaStatus();
+
+  // Respect monthly hard cap (4,500 calls/month) & 10-min throttle on automatic background checks
+  const withinThrottle = !force && prev.source === 'live' && Date.now() - quota.lastCallAt < AUTO_REFRESH_MIN_INTERVAL_MS;
+  if (withinThrottle) {
+    return prev;
+  }
+
   try {
     const fxRes = await fetch('https://open.er-api.com/v6/latest/USD');
     const fxData = fxRes.ok ? await fxRes.json() : null;
@@ -99,15 +175,26 @@ export async function refreshLiveMarketRates(
     const sarToEgp = +(usdToEgp / sarRate).toFixed(2);
     const eurToEgp = +(usdToEgp / eurRate).toFixed(2);
 
-    let xauUsd = 0;
-    try {
-      const gRes = await fetch('https://api.gold-api.com/price/XAU');
-      if (gRes.ok) {
-        const gJson = await gRes.json();
-        xauUsd = Number(gJson?.price) || 0;
+    let xauUsd = prev.xauUsd || 0;
+    let goldFetchedLive = false;
+
+    if (quota.used < MAX_MONTHLY_GOLD_API_CALLS) {
+      try {
+        const gRes = await fetch(GOLD_API_ENDPOINT, {
+          headers: { 'X-API-Key': GOLD_API_KEY },
+        });
+        if (gRes.ok) {
+          recordGoldApiCall();
+          const gJson = await gRes.json();
+          const parsedPrice = parseFloat(String(gJson?.price ?? '0'));
+          if (!isNaN(parsedPrice) && parsedPrice > 500) {
+            xauUsd = parsedPrice;
+            goldFetchedLive = true;
+          }
+        }
+      } catch {
+        // offline or network error — keep last known xauUsd
       }
-    } catch {
-      // keep fallback
     }
 
     const gold24Egp = xauUsd > 0 ? Math.round((xauUsd * usdToEgp) / 31.1035) : prev.gold24Egp;
@@ -123,6 +210,7 @@ export async function refreshLiveMarketRates(
       usdToEgp,
       sarToEgp,
       eurToEgp,
+      xauUsd: xauUsd > 0 ? +xauUsd.toFixed(2) : undefined,
       gold24Egp,
       gold21Egp,
       gold18Egp,
@@ -131,11 +219,11 @@ export async function refreshLiveMarketRates(
       deltaGold21,
       deltaUsd,
       updatedAt: new Date().toLocaleString('ar-EG'),
-      source: 'live',
+      source: goldFetchedLive || fxData ? 'live' : 'cached',
     };
     saveMarketRates(updated);
 
-    if (onNotify) {
+    if (onNotify && updated.source === 'live') {
       const todayKey = new Date().toISOString().slice(0, 10);
       const market = getCairoMarketStatus();
 

@@ -281,6 +281,7 @@ export interface UserSettings {
   currency: string;
   plan: SubscriptionPlan;
   license_key: string;
+  pro_expires_at?: string;
   ai_provider: AiProvider;
   ollama_url: string;
   ollama_model: string;
@@ -313,7 +314,7 @@ export const EXPENSE_CATEGORIES: CategoryMeta[] = [
   { id: 'entertainment', label: 'ترفيه وخروجات', color: '#f43f5e', type: 'expense' },
   { id: 'subscriptions', label: 'اشتراكات وإنترنت', color: '#06b6d4', type: 'expense' },
   { id: 'installments', label: 'أقساط وجمعيات', color: '#a855f7', type: 'expense' },
-  { id: 'transfer', label: 'تحويل بين المحافظ', color: '#0ea5e9', type: 'expense' },
+  { id: 'transfer', label: 'التحويلات', color: '#0ea5e9', type: 'expense' },
   { id: 'other_expense', label: 'مصاريف أخرى', color: '#64748b', type: 'expense' },
 ];
 

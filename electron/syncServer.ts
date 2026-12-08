@@ -184,7 +184,7 @@ export class AurexSyncServer {
           res.end(
             JSON.stringify({
               app: 'Aurex',
-              version: '2.6.0',
+              version: '2.7.0',
               hostname: os.hostname(),
               installRole: topo?.install_role || 'main_server',
               masterIp: topo?.master_ip || '127.0.0.1',
@@ -297,7 +297,7 @@ export class AurexSyncServer {
             return;
           }
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ available: false, app: 'Aurex', version: '2.6.0' }));
+          res.end(JSON.stringify({ available: false, app: 'Aurex', version: '2.7.0' }));
           return;
         }
 

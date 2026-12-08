@@ -39,7 +39,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const label = d.toLocaleDateString('ar-EG', { month: 'short', year: '2-digit' });
-      const mTx = transactions.filter((t) => t.date.startsWith(ym) && t.category !== 'transfer');
+      const mTx = transactions.filter((t) => t.date.startsWith(ym) && t.source !== 'transfer');
       const inc = mTx.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
       const exp = mTx.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
       months.push({ ym, label, income: inc, expense: exp, savings: Math.max(0, inc - exp) });

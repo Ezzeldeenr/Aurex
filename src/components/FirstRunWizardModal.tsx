@@ -119,7 +119,7 @@ export const FirstRunWizardModal: React.FC<FirstRunWizardModalProps> = ({
                   <strong className="text-white">• تسجيل الدخول:</strong> يمكنك إنشاء مستخدمين من <strong>المستخدمون و RLS</strong> باسم مستخدم وكلمة مرور حتى لو رقم واحد أو حرف واحد + صورة شخصية.
                 </p>
                 <p>
-                  <strong className="text-white">• ربط الأندرويد والآيفون (QR أو Passkey):</strong> امسح <strong>QR Code</strong> من شاشة الدخول أو تبويب <strong>الربط والمزامنة</strong> بكاميرا الموبايل، أو ثبت <code className="text-amber-300">Aurex_v2.6.0.apk</code> واكتب باسورد الربط فقط.
+                  <strong className="text-white">• ربط الأندرويد والآيفون (QR أو Passkey):</strong> امسح <strong>QR Code</strong> من شاشة الدخول أو تبويب <strong>الربط والمزامنة</strong> بكاميرا الموبايل، أو ثبت <code className="text-amber-300">Aurex_v2.7.0.apk</code> واكتب باسورد الربط فقط.
                 </p>
                 <p>
                   <strong className="text-white">• ربط الآيفون (Safari PWA):</strong> افتح رابط Tailscale Funnel في Safari ← <strong>Share ← Add to Home Screen</strong>.
@@ -134,7 +134,7 @@ export const FirstRunWizardModal: React.FC<FirstRunWizardModalProps> = ({
           <div className="flex items-center justify-between pt-3 border-t border-slate-800">
             <span className="text-[11px] text-slate-500 flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              Aurex v2.6.0
+              Aurex v2.7.0
             </span>
             <div className="flex gap-2">
               {step < 3 ? (

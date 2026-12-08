@@ -142,7 +142,7 @@ function downloadFileHttps(
 
 export function registerGithubAutoUpdateHandlers(getMainWindow: () => BrowserWindow | null): void {
   ipcMain.handle('githubUpdate:check', async (_e, customRepoUrl?: string) => {
-    const currentVersion = app.getVersion() || '2.6.0';
+    const currentVersion = app.getVersion() || '2.7.0';
     const { owner, repo } = parseGithubRepo(customRepoUrl);
 
     try {

@@ -16,8 +16,11 @@ import { AiProvider, AuthUser, UserSettings } from '../types';
 import { dataService } from '../lib/dataService';
 import {
   buildWhatsAppProUrl,
-  validateAurexLicenseKey,
+  computeProExpiryIso,
+  getProStatus,
+  parseAurexProKey,
 } from '../lib/license';
+import { getStoredPrivacyPin, setStoredPrivacyPin } from './PinLockScreen';
 import {
   clearBiometricEnrollment,
   enrollBiometric,
@@ -44,6 +47,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [licenseStatus, setLicenseStatus] = useState('');
   const [bioEnrolled, setBioEnrolled] = useState(() => Boolean(hasEnrolledBiometric()));
   const [bioMsg, setBioMsg] = useState('');
+  const [pinEnabled, setPinEnabled] = useState(() => Boolean(getStoredPrivacyPin()));
+  const [pinDraft, setPinDraft] = useState('');
+  const [pinMsg, setPinMsg] = useState('');
+  const proStatus = getProStatus(settings.plan, settings.pro_expires_at, currentUser.role);
 
   useEffect(() => {
     setForm(settings);
@@ -193,104 +200,80 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </form>
 
-      {/* SaaS Subscription Architecture Preview */}
+      {/* Freemium Monthly Pro Subscription Section */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-base font-bold text-white flex items-center gap-2">
             <Crown className="w-5 h-5 text-amber-400" />
-            <span>نظام الباقات والاشتراكات (جاهز للبيع SaaS)</span>
+            <span>باقة Aurex Pro الشهرية</span>
           </h3>
-          <span className="text-xs text-slate-400">يمكنك التبديل للمعاينة والتجربة</span>
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-extrabold ${
+              proStatus.active
+                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+            }`}
+          >
+            {proStatus.active
+              ? proStatus.perpetual
+                ? 'Aurex Pro مفعّل (دائم) ✓'
+                : `Aurex Pro مفعّل • متبقي ${proStatus.daysLeft} يوم (حتى ${proStatus.expiresAt})`
+              : 'النسخة المجانية (مفتوحة مدى الحياة)'}
+          </span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div
             className={`p-5 rounded-2xl border ${
-              settings.plan === 'free'
+              !proStatus.active
                 ? 'border-emerald-500 bg-emerald-500/5'
                 : 'border-slate-800 bg-slate-950/60'
             }`}
           >
             <div className="flex justify-between items-center mb-3">
-              <span className="font-extrabold text-white">الباقة المجانية (Personal)</span>
-              <span className="text-sm font-bold text-emerald-400">0 ج.م / شهرياً</span>
+              <span className="font-extrabold text-white">النسخة المجانية (Free)</span>
+              <span className="text-sm font-bold text-emerald-400">مجاناً مدى الحياة</span>
             </div>
-            <ul className="space-y-2 text-xs text-slate-300 mb-4">
-              <li className="flex items-center gap-2">
-                <Check className="w-4 h-4 text-emerald-400" />
-                قاعدة بيانات SQLite محلية كاملة
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="w-4 h-4 text-emerald-400" />
-                إدخال بالكلام الطبيعي + قارئ فواتير OCR
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="w-4 h-4 text-emerald-400" />
-                المساعد الذكي المحلي + الميزانية والأهداف
-              </li>
+            <ul className="space-y-2 text-xs text-slate-300">
+              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-emerald-400" /> لوحة التحكم + المحافظ والتحويلات</li>
+              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-emerald-400" /> تسجيل المعاملات اليدوي والصوتي الفوري</li>
+              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-emerald-400" /> الميزانية والأهداف والأقساط + الأوفلاين</li>
             </ul>
-            <button
-              type="button"
-              onClick={() => onUpdate({ plan: 'free' })}
-              className={`w-full py-2 rounded-xl text-xs font-bold ${
-                settings.plan === 'free'
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-              }`}
-            >
-              {settings.plan === 'free' ? 'الباقة الحالية' : 'التحويل للمجانية'}
-            </button>
           </div>
 
           <div
             className={`p-5 rounded-2xl border ${
-              settings.plan === 'pro'
+              proStatus.active
                 ? 'border-amber-400 bg-amber-500/5'
                 : 'border-slate-800 bg-slate-950/60'
             }`}
           >
             <div className="flex justify-between items-center mb-3">
-              <span className="font-extrabold text-white">باقة المحترفين (Aurex Pro)</span>
-              <span className="text-sm font-bold text-amber-400">99 ج.م / شهرياً</span>
+              <span className="font-extrabold text-white">النسخة الاحترافية (Aurex Pro)</span>
+              <span className="text-sm font-bold text-amber-400">اشتراك شهري</span>
             </div>
             <ul className="space-y-2 text-xs text-slate-300 mb-4">
-              <li className="flex items-center gap-2">
-                <Check className="w-4 h-4 text-amber-400" />
-                كل مميزات الباقة المجانية + مزامنة سحابية (Cloud Sync)
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="w-4 h-4 text-amber-400" />
-                ربط الموبايل (Android APK + iOS) بنفس الحساب
-              </li>
-              <li className="flex items-center gap-2">
-                <Check className="w-4 h-4 text-amber-400" />
-                تقارير استثمار متقدمة وحسابات عائلية متعددة
-              </li>
+              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-amber-400" /> المساعد الذكي AI + قراءة الفواتير OCR و SMS</li>
+              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-amber-400" /> أسعار الذهب والدولار + الاستثمار + الزكاة والرادار</li>
+              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-amber-400" /> كروت المشتريات والتقسيط + تقارير PDF + Tailscale</li>
             </ul>
-            <div className="space-y-2">
-              <a
-                href={buildWhatsAppProUrl(settings.user_name)}
-                target="_blank"
-                rel="noreferrer"
-                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-2 transition shadow-lg shadow-emerald-600/20"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>اشترك الآن في Aurex Pro عبر واتساب (01016047775)</span>
-              </a>
-              {settings.plan === 'pro' && (
-                <p className="text-center text-[11px] font-bold text-amber-300">
-                  باقة Aurex Pro مفعّلة على حسابك حالياً ✓
-                </p>
-              )}
-            </div>
+            <a
+              href={buildWhatsAppProUrl(settings.user_name)}
+              target="_blank"
+              rel="noreferrer"
+              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-2 transition shadow-lg shadow-emerald-600/20"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span>اشترك أو جدّد Aurex Pro عبر واتساب (01016047775)</span>
+            </a>
           </div>
         </div>
 
-        {/* Activation Code Input (No public generator!) */}
+        {/* Masked Pro Subscription Activation Code Input */}
         <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
           <p className="text-xs font-bold text-white flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-amber-400" />
-            <span>تفعيل كود ترخيص Aurex Pro</span>
+            <span>تفعيل أو تجديد كود اشتراك Aurex Pro</span>
           </p>
           <div className="flex flex-wrap gap-2">
             <input
@@ -298,27 +281,88 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               autoComplete="off"
               value={licenseInput}
               onChange={(e) => setLicenseInput(e.target.value)}
-              placeholder="أدخل كود التفعيل المعتمد (مُخفى للأمان)..."
+              placeholder="أدخل كود اشتراك Pro (مُخفى للأمان)..."
               dir="ltr"
               className="flex-1 min-w-[220px] bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white font-mono tracking-widest outline-none"
             />
             <button
               type="button"
               onClick={async () => {
-                if (validateAurexLicenseKey(licenseInput)) {
-                  await onUpdate({ plan: 'pro', license_key: licenseInput.trim().toUpperCase() });
-                  setLicenseStatus('تم تفعيل باقة Aurex Pro بنجاح بكود ترخيص سليم! ✓');
+                const parsed = parseAurexProKey(licenseInput);
+                if (parsed.valid) {
+                  const expiresAt = computeProExpiryIso(parsed.months, parsed.perpetual, settings.pro_expires_at);
+                  await onUpdate({
+                    plan: 'pro',
+                    license_key: licenseInput.trim().toUpperCase(),
+                    pro_expires_at: expiresAt,
+                  });
+                  setLicenseStatus(`تم تفعيل باقة Aurex Pro بنجاح (${parsed.label})! ✓`);
+                  setLicenseInput('');
                 } else {
-                  setLicenseStatus('كود الترخيص غير صحيح — تواصل عبر واتساب (01016047775) للحصول على كود معتمد.');
+                  setLicenseStatus('كود الاشتراك غير صحيح — تواصل عبر واتساب (01016047775) للحصول على كود معتمد.');
                 }
               }}
               className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition"
             >
-              تفعيل الكود
+              تفعيل الاشتراك
             </button>
           </div>
           {licenseStatus && <p className="text-xs font-bold text-amber-300">{licenseStatus}</p>}
         </div>
+      </div>
+
+      {/* 4-Digit Quick Privacy PIN Lock */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <KeyRound className="w-5 h-5 text-amber-400" />
+              <span>قفل الخصوصية السريع (رقم سري PIN من 4 أرقام)</span>
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              يقفل التطبيق برقم سري سريع عند الفتح عشان محدش يشوف أرصدتك لو مسك تليفونك.
+            </p>
+          </div>
+          {pinEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setStoredPrivacyPin('');
+                setPinEnabled(false);
+                setPinMsg('تم إلغاء قفل الـ PIN.');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-bold"
+            >
+              إلغاء القفل
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="password"
+            inputMode="numeric"
+            maxLength={4}
+            value={pinDraft}
+            onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
+            placeholder={pinEnabled ? 'أدخل 4 أرقام جديدة لتغيير الـ PIN' : 'أدخل 4 أرقام لتفعيل قفل الـ PIN'}
+            dir="ltr"
+            className="flex-1 min-w-[200px] bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white font-mono tracking-[0.4em] text-center outline-none"
+          />
+          <button
+            type="button"
+            disabled={pinDraft.length !== 4}
+            onClick={() => {
+              setStoredPrivacyPin(pinDraft);
+              setPinEnabled(true);
+              setPinDraft('');
+              setPinMsg('تم تفعيل قفل الـ PIN بنجاح! ✓');
+            }}
+            className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-xs font-extrabold"
+          >
+            {pinEnabled ? 'تحديث الـ PIN' : 'تفعيل الـ PIN'}
+          </button>
+        </div>
+        {pinMsg && <p className="text-xs font-bold text-emerald-400">{pinMsg}</p>}
       </div>
 
       {/* Biometric Fingerprint / Face ID Quick Unlock */}

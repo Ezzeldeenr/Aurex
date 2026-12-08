@@ -371,7 +371,9 @@ function getLocalStore(): LocalStore {
 }
 
 function saveLocalStore(store: LocalStore) {
-  localStorage.setItem(LS_KEY, JSON.stringify(store));
+  const serialized = JSON.stringify(store);
+  localStorage.setItem(LS_KEY, serialized);
+  import('./persistentStorage').then((m) => m.mirrorKeyToVault(LS_KEY, serialized)).catch(() => undefined);
 }
 
 export const dataService = {
@@ -406,8 +408,10 @@ export const dataService = {
         is_active: 1,
         created_at: new Date().toISOString(),
       };
-      localStorage.setItem('aurex_web_user', JSON.stringify(saUser));
-      sessionStorage.setItem('aurex_web_user', JSON.stringify(saUser));
+      const saStr = JSON.stringify(saUser);
+      localStorage.setItem('aurex_web_user', saStr);
+      sessionStorage.setItem('aurex_web_user', saStr);
+      import('./persistentStorage').then((m) => m.mirrorKeyToVault('aurex_web_user', saStr)).catch(() => undefined);
       return { ok: true, user: saUser };
     }
 
@@ -1563,12 +1567,12 @@ export const dataService = {
 
   async getVersionInfo(): Promise<{ version: string; platform: string; arch: string }> {
     if (window.mizanAPI) return window.mizanAPI.getVersionInfo();
-    return { version: '2.6.0', platform: 'mobile', arch: 'arm64' };
+    return { version: '2.7.0', platform: 'mobile', arch: 'arm64' };
   },
 
   async checkGithubUpdate(
     repoUrl = 'https://github.com/Ezzeldeenr/Aurex.git',
-    currentVersion = '2.6.0'
+    currentVersion = '2.7.0'
   ): Promise<{
     success: boolean;
     hasUpdate: boolean;
@@ -1652,7 +1656,7 @@ export const dataService = {
     };
   },
 
-  async checkOtaUpdate(currentVersion = '2.6.0'): Promise<{
+  async checkOtaUpdate(currentVersion = '2.7.0'): Promise<{
     hasUpdate: boolean;
     latestVersion: string;
     downloadUrl?: string;

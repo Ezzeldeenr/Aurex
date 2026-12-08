@@ -28,6 +28,7 @@ import { ParsedBankSms, parseEgyptianSmsBatch } from '../lib/egyptianSmsParser';
 import {
   LiveMarketRates,
   getCairoMarketStatus,
+  getGoldApiQuotaStatus,
   loadCachedMarketRates,
   refreshLiveMarketRates,
   saveMarketRates,
@@ -72,17 +73,22 @@ export const WealthToolsView: React.FC<WealthToolsViewProps> = ({
   const [rates, setRates] = useState<LiveMarketRates>(loadCachedMarketRates);
   const [fetchingRates, setFetchingRates] = useState(false);
   const [marketMsg, setMarketMsg] = useState('');
+  const [apiQuota, setApiQuota] = useState(getGoldApiQuotaStatus);
   const marketStatus = useMemo(() => getCairoMarketStatus(), []);
 
-  const fetchLiveRates = async () => {
+  const fetchLiveRates = async (force = false) => {
     setFetchingRates(true);
     setMarketMsg('');
     try {
-      const updated = await refreshLiveMarketRates();
+      const updated = await refreshLiveMarketRates(undefined, force);
       setRates(updated);
+      const q = getGoldApiQuotaStatus();
+      setApiQuota(q);
       setMarketMsg(
-        updated.source === 'live'
-          ? 'تم تحديث أسعار الذهب والدولار فعلياً من السوق العالمي والمصري! ✓'
+        q.remaining <= 0
+          ? `تم الوصول للحد الشهري (${q.limit} تحديث) — يتم عرض آخر سعر محفوظ حتى بداية الشهر القادم.`
+          : updated.source === 'live'
+          ? `تم تحديث أسعار الذهب والدولار فعلياً من Gold API! ✓ (المتبقي هذا الشهر: ${q.remaining.toLocaleString('ar-EG')} / ${q.limit.toLocaleString('ar-EG')})`
           : 'أنت في وضع أوفلاين — يتم عرض آخر أسعار محفوظة.'
       );
     } finally {
@@ -91,7 +97,7 @@ export const WealthToolsView: React.FC<WealthToolsViewProps> = ({
   };
 
   useEffect(() => {
-    fetchLiveRates();
+    fetchLiveRates(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -372,16 +378,22 @@ export const WealthToolsView: React.FC<WealthToolsViewProps> = ({
                 <span className="text-[11px] text-slate-400">
                   تحديث تلقائي كل 30 دقيقة + إشعارات الارتفاع والانخفاض
                 </span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-300">
+                  Gold API: {apiQuota.used.toLocaleString('ar-EG')} / {apiQuota.limit.toLocaleString('ar-EG')} شهرياً
+                </span>
               </div>
               <div className="text-xs text-slate-300">
                 آخر تحديث للأسعار: <strong className="text-amber-300">{rates.updatedAt}</strong>
+                {rates.xauUsd ? (
+                  <span className="text-slate-400 mr-2">(أونصة عالمي: ${rates.xauUsd.toLocaleString('en-US')})</span>
+                ) : null}
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={fetchingRates}
-                onClick={fetchLiveRates}
+                onClick={() => fetchLiveRates(true)}
                 className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-extrabold text-white flex items-center gap-1.5"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${fetchingRates ? 'animate-spin' : ''}`} />

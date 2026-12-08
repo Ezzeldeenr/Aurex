@@ -52,7 +52,16 @@ const CATEGORY_RULES: Array<{ category: string; type: TransactionType; keywords:
   { category: 'investment_return', type: 'income', keywords: ['عائد', 'فوائد', 'شهادة', 'سهم', 'أسهم', 'ذهب'] },
   { category: 'bonus', type: 'income', keywords: ['مكافأة', 'مكافاه', 'حافز', 'بونص', 'هدية', 'هديه', 'عيدية'] },
 
-  // Expenses
+  // Expenses — External Transfers FIRST so "حولت 1500 لأحمد / تحويل خارجي / فودافون كاش لـ" lands under 'transfer' (التحويلات)
+  {
+    category: 'transfer',
+    type: 'expense',
+    keywords: [
+      'حولت', 'تحويل', 'تحويلات', 'تحويل خارجي', 'بعت ل', 'بعتت ل', 'بعتل', 'حولتل',
+      'بعت فلوس', 'بعتت فلوس', 'ارسلت', 'أرسلت', 'ابعت ل', 'انستا باي ل', 'إنستا باي ل',
+      'فودافون كاش ل', 'transfer', 'sent to',
+    ],
+  },
   {
     category: 'food',
     type: 'expense',
@@ -142,8 +151,14 @@ export function parseArabicTransaction(rawInput: string): ParsedNaturalTransacti
 
   const lower = cleaned.toLowerCase();
 
+  // External transfers ("حولت 1500 لأحمد", "بعت لفلان", "تحويل خارجي") must be expense -> 'transfer' (not income from 'بعت')
+  const isExternalTransfer =
+    /(حولت|تحويل|تحويلات|تحويل خارجي|بعت\s+ل|بعتت\s+ل|بعتل|حولتل|بعت\s+فلوس|بعتت\s+فلوس|ارسلت|أرسلت|انستا باي\s+ل|إنستا باي\s+ل|فودافون كاش\s+ل|transfer|sent to)/i.test(
+      lower
+    );
+
   // Determine type
-  const isIncome = INCOME_KEYWORDS.some((kw) => lower.includes(kw));
+  const isIncome = !isExternalTransfer && INCOME_KEYWORDS.some((kw) => lower.includes(kw));
   const type: TransactionType = isIncome ? 'income' : 'expense';
 
   // Determine category
