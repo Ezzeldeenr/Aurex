@@ -34,6 +34,7 @@ export interface AuthUser {
   username?: string;
   name: string;
   email: string;
+  phone?: string;
   avatar_url?: string;
   role: UserRole;
   role_name_ar?: string;
@@ -278,10 +279,13 @@ export interface ChatMessage {
 
 export interface UserSettings {
   user_name: string;
+  user_phone?: string;
   currency: string;
   plan: SubscriptionPlan;
   license_key: string;
   pro_expires_at?: string;
+  daily_closing_enabled?: boolean;
+  daily_closing_time?: string; // HH:mm e.g. "22:00"
   ai_provider: AiProvider;
   ollama_url: string;
   ollama_model: string;

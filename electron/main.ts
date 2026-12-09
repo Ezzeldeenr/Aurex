@@ -108,8 +108,8 @@ function registerIpcHandlers() {
   // Auth
   ipcMain.handle('auth:getCurrentUser', () => db.getCurrentUser());
   ipcMain.handle('auth:login', (_e, email: string, password: string) => db.login(email, password));
-  ipcMain.handle('auth:register', (_e, name: string, email: string, password: string) =>
-    db.register(name, email, password)
+  ipcMain.handle('auth:register', (_e, name: string, email: string, password: string, phone?: string) =>
+    db.register(name, email, password, phone || '')
   );
   ipcMain.handle('auth:logout', () => db.logout());
 

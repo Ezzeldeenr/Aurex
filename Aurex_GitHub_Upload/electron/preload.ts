@@ -5,8 +5,8 @@ const aurexAPI = {
   // Auth
   getCurrentUser: () => ipcRenderer.invoke('auth:getCurrentUser'),
   login: (email: string, password: string) => ipcRenderer.invoke('auth:login', email, password),
-  register: (name: string, email: string, password: string) =>
-    ipcRenderer.invoke('auth:register', name, email, password),
+  register: (name: string, email: string, password: string, phone?: string) =>
+    ipcRenderer.invoke('auth:register', name, email, password, phone || ''),
   logout: () => ipcRenderer.invoke('auth:logout'),
 
   // Admin RBAC + Licensing + Sync Topology

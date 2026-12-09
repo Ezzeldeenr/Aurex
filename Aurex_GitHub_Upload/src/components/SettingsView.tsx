@@ -11,14 +11,26 @@ import {
   KeyRound,
   MessageCircle,
   Fingerprint,
+  Clock,
+  FileDown,
+  Copy,
+  Gift,
 } from 'lucide-react';
 import { AiProvider, AuthUser, UserSettings } from '../types';
 import { dataService } from '../lib/dataService';
 import {
   buildWhatsAppProUrl,
   computeProExpiryIso,
+  computeTrialExpiryIso,
+  getOrCreateDeviceId,
   getProStatus,
+  hasUsedProTrial,
+  markLicenseKeyUsed,
+  markProTrialUsed,
+  OWNER_PAYMENT_NUMBER,
   parseAurexProKey,
+  PRO_PLANS,
+  ProPlanTierId,
 } from '../lib/license';
 import { getStoredPrivacyPin, setStoredPrivacyPin } from './PinLockScreen';
 import {
@@ -32,6 +44,7 @@ interface SettingsViewProps {
   settings: UserSettings;
   onUpdate: (patch: Partial<UserSettings>) => Promise<void>;
   onResetData: () => Promise<void>;
+  onTriggerDailyClosing?: () => void;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -39,17 +52,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   onUpdate,
   onResetData,
+  onTriggerDailyClosing,
 }) => {
   const [form, setForm] = useState<UserSettings>(settings);
   const [dbPath, setDbPath] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
-  const [licenseInput, setLicenseInput] = useState(settings.license_key || '');
+  const [licenseInput, setLicenseInput] = useState('');
   const [licenseStatus, setLicenseStatus] = useState('');
+  const [selectedTier, setSelectedTier] = useState<ProPlanTierId>('12M');
   const [bioEnrolled, setBioEnrolled] = useState(() => Boolean(hasEnrolledBiometric()));
   const [bioMsg, setBioMsg] = useState('');
   const [pinEnabled, setPinEnabled] = useState(() => Boolean(getStoredPrivacyPin()));
   const [pinDraft, setPinDraft] = useState('');
   const [pinMsg, setPinMsg] = useState('');
+  const deviceId = getOrCreateDeviceId();
+  const trialUsed = hasUsedProTrial(deviceId);
+  const activeTierObj = PRO_PLANS.find((p) => p.id === selectedTier) || PRO_PLANS[0];
   const proStatus = getProStatus(settings.plan, settings.pro_expires_at, currentUser.role);
 
   useEffect(() => {
@@ -82,13 +100,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5"
       >
         <h3 className="text-base font-bold text-white">الملف الشخصي والعملة</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs text-slate-400 mb-1.5">الاسم</label>
             <input
               type="text"
               value={form.user_name}
               onChange={(e) => setForm({ ...form, user_name: e.target.value })}
+              className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-slate-400 mb-1.5">رقم التليفون / الواتساب</label>
+            <input
+              type="tel"
+              value={form.user_phone || currentUser.phone || ''}
+              onChange={(e) => setForm({ ...form, user_phone: e.target.value })}
+              placeholder="010xxxxxxxx"
+              dir="ltr"
               className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none"
             />
           </div>
@@ -105,6 +134,51 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <option value="$">دولار أمريكي ($)</option>
               <option value="€">يورو (€)</option>
             </select>
+          </div>
+        </div>
+
+        {/* Daily Closing PDF + WhatsApp Schedule (Pro) */}
+        <div className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-amber-400" />
+              <span className="text-xs font-extrabold text-white">
+                تقرير تقفيل اليوم الاحترافي (PDF + واتساب)
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-extrabold">
+                Pro
+              </span>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={form.daily_closing_enabled !== false}
+                onChange={(e) => setForm({ ...form, daily_closing_enabled: e.target.checked })}
+                className="accent-amber-500 w-4 h-4"
+              />
+              <span>تفعيل تذكير التقفيل اليومي</span>
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-slate-400">ساعة تقفيل اليوم:</label>
+              <input
+                type="time"
+                value={form.daily_closing_time || '22:00'}
+                onChange={(e) => setForm({ ...form, daily_closing_time: e.target.value })}
+                className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono outline-none"
+              />
+            </div>
+            {onTriggerDailyClosing && proStatus.active && (
+              <button
+                type="button"
+                onClick={onTriggerDailyClosing}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 transition"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>إصدار تقفيل اليوم PDF + واتساب الآن</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -253,44 +327,128 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span className="text-sm font-bold text-amber-400">اشتراك شهري</span>
             </div>
             <ul className="space-y-2 text-xs text-slate-300 mb-4">
+              <li className="flex items-center gap-2"><Check className="w-4 h-4 text-amber-400" /> تقرير تقفيل اليوم PDF + واتساب (الأرصدة والأسقف)</li>
               <li className="flex items-center gap-2"><Check className="w-4 h-4 text-amber-400" /> المساعد الذكي AI + قراءة الفواتير OCR و SMS</li>
               <li className="flex items-center gap-2"><Check className="w-4 h-4 text-amber-400" /> أسعار الذهب والدولار + الاستثمار + الزكاة والرادار</li>
               <li className="flex items-center gap-2"><Check className="w-4 h-4 text-amber-400" /> كروت المشتريات والتقسيط + تقارير PDF + Tailscale</li>
             </ul>
+
+            <div className="grid grid-cols-2 gap-2 mb-3">
+              {PRO_PLANS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setSelectedTier(p.id)}
+                  className={`p-2 rounded-xl border text-right transition ${
+                    selectedTier === p.id
+                      ? 'bg-amber-500/15 border-amber-400'
+                      : 'bg-slate-900 border-slate-800 hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[11px] font-extrabold text-white">{p.title}</span>
+                    {p.discountPct > 0 && (
+                      <span className="text-[9px] font-extrabold text-emerald-300">-{p.discountPct}%</span>
+                    )}
+                  </div>
+                  <p className="text-xs font-extrabold text-amber-400 mt-0.5">{p.totalPrice} ج.م</p>
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-900 border border-slate-800 mb-3 text-[11px]">
+              <span className="text-slate-300">
+                فودافون كاش / إنستا باي: <strong className="font-mono text-white" dir="ltr">{OWNER_PAYMENT_NUMBER}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(OWNER_PAYMENT_NUMBER);
+                  setLicenseStatus('تم نسخ رقم التحويل (01016047775) ✓');
+                }}
+                className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold flex items-center gap-1"
+              >
+                <Copy className="w-3 h-3" /> نسخ
+              </button>
+            </div>
+
             <a
-              href={buildWhatsAppProUrl(settings.user_name)}
+              href={buildWhatsAppProUrl(settings.user_name, {
+                deviceId,
+                planId: selectedTier,
+                phone: form.user_phone || currentUser.phone,
+                isRenewal: proStatus.active,
+              })}
               target="_blank"
               rel="noreferrer"
               className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center justify-center gap-2 transition shadow-lg shadow-emerald-600/20"
             >
               <MessageCircle className="w-4 h-4" />
-              <span>اشترك أو جدّد Aurex Pro عبر واتساب (01016047775)</span>
+              <span>
+                {proStatus.active ? 'تجديد' : 'اشترك في'} {activeTierObj.title} ({activeTierObj.totalPrice} ج.م) عبر واتساب
+              </span>
             </a>
+
+            {!proStatus.active && !trialUsed && (
+              <button
+                type="button"
+                onClick={async () => {
+                  markProTrialUsed(deviceId);
+                  await onUpdate({
+                    plan: 'pro',
+                    license_key: `TRIAL-7D-${deviceId}`,
+                    pro_expires_at: computeTrialExpiryIso(),
+                  });
+                  setLicenseStatus('تم تفعيل التجربة المجانية 7 أيام بنجاح! 🎉');
+                }}
+                className="w-full mt-2 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-extrabold flex items-center justify-center gap-1.5"
+              >
+                <Gift className="w-3.5 h-3.5" />
+                <span>جرّب Aurex Pro مجاناً لمدة 7 أيام</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Masked Pro Subscription Activation Code Input */}
+        {/* Masked Device-Bound Pro Subscription Activation Code Input */}
         <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
-          <p className="text-xs font-bold text-white flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-amber-400" />
-            <span>تفعيل أو تجديد كود اشتراك Aurex Pro</span>
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold text-white flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-amber-400" />
+              <span>تفعيل أو تجديد كود اشتراك Aurex Pro</span>
+            </p>
+            <div className="flex items-center gap-1.5 text-[11px] bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1">
+              <span className="text-slate-400">كود جهازك:</span>
+              <code className="font-mono font-extrabold text-amber-300" dir="ltr">{deviceId}</code>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(deviceId);
+                  setLicenseStatus(`تم نسخ كود الجهاز (${deviceId}) ✓`);
+                }}
+                className="text-slate-400 hover:text-white"
+              >
+                <Copy className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
           <div className="flex flex-wrap gap-2">
             <input
               type="password"
               autoComplete="off"
               value={licenseInput}
               onChange={(e) => setLicenseInput(e.target.value)}
-              placeholder="أدخل كود اشتراك Pro (مُخفى للأمان)..."
+              placeholder="أدخل كود اشتراك Pro الخاص بجهازك (مُخفى للأمان)..."
               dir="ltr"
               className="flex-1 min-w-[220px] bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white font-mono tracking-widest outline-none"
             />
             <button
               type="button"
               onClick={async () => {
-                const parsed = parseAurexProKey(licenseInput);
+                const parsed = parseAurexProKey(licenseInput, deviceId);
                 if (parsed.valid) {
                   const expiresAt = computeProExpiryIso(parsed.months, parsed.perpetual, settings.pro_expires_at);
+                  markLicenseKeyUsed(licenseInput);
                   await onUpdate({
                     plan: 'pro',
                     license_key: licenseInput.trim().toUpperCase(),
@@ -299,7 +457,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   setLicenseStatus(`تم تفعيل باقة Aurex Pro بنجاح (${parsed.label})! ✓`);
                   setLicenseInput('');
                 } else {
-                  setLicenseStatus('كود الاشتراك غير صحيح — تواصل عبر واتساب (01016047775) للحصول على كود معتمد.');
+                  setLicenseStatus(
+                    parsed.errorReason ||
+                      'كود الاشتراك غير صحيح — تواصل عبر واتساب (01016047775) للحصول على كود جهازك.'
+                  );
                 }
               }}
               className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition"

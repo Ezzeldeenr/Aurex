@@ -10,6 +10,11 @@ import { ProGate } from './components/ProGate';
 import { PullToRefresh } from './components/PullToRefresh';
 import { PinLockScreen, getStoredPrivacyPin } from './components/PinLockScreen';
 import { getProStatus } from './lib/license';
+import {
+  computeDailyClosingData,
+  openDailyClosingPdfWindow,
+  openDailyClosingWhatsApp,
+} from './lib/dailyClosingPdf';
 import { mirrorKeyToVault } from './lib/persistentStorage';
 
 // Lazy-loaded secondary screens -> 4x-5x faster startup on iPhone & Android!
@@ -412,8 +417,8 @@ export default function App() {
     await loadAllUserData();
   };
 
-  const handleRegister = async (name: string, email: string, password: string) => {
-    const res = await dataService.register(name, email, password);
+  const handleRegister = async (name: string, email: string, password: string, phone: string) => {
+    const res = await dataService.register(name, email, password, phone);
     if (res.ok && res.user) {
       setCurrentUser(res.user);
       setActiveTab('dashboard');
@@ -523,11 +528,96 @@ export default function App() {
             'تم تجهيز تسميع المرتب وأقساط كروت المشتريات التلقائية في Aurex'
           );
         }
+
+        // 4. Schedule Evening 9:00 PM "Forgot to log today's expenses?" reminder
+        const todayStrCheck = new Date().toISOString().slice(0, 10);
+        const hasTodayTx = transactions.some((t) => t.date === todayStrCheck);
+        if (!hasTodayTx) {
+          const ninePm = new Date();
+          ninePm.setHours(21, 0, 0, 0);
+          if (ninePm.getTime() > now) {
+            bridge.scheduleNotification(
+              30004,
+              ninePm.getTime(),
+              'نسيت تسجل مصاريف النهاردة؟ 📝',
+              'سجل مصاريف اليوم سريعاً بالصوت أو بضغطة زر قبل ميعاد تقفيل اليوم في Aurex'
+            );
+          }
+        }
+
+        // 5. Schedule Daily Closing PDF + WhatsApp reminder (Pro)
+        if (settings.daily_closing_enabled !== false) {
+          const [ch, cm] = String(settings.daily_closing_time || '22:00')
+            .split(':')
+            .map((v) => Number(v) || 0);
+          const closeDt = new Date();
+          closeDt.setHours(ch, cm, 0, 0);
+          if (closeDt.getTime() <= now) closeDt.setDate(closeDt.getDate() + 1);
+          bridge.scheduleNotification(
+            30005,
+            closeDt.getTime(),
+            'حان وقت تقفيل اليوم المالي 📊',
+            'اضغط لإصدار تقرير تقفيل اليوم PDF وإرساله على واتساب فوراً'
+          );
+        }
       }
     } catch {
       // ignore
     }
-  }, [wallets, transactions, obligations, settings.currency, settings.salary_day]);
+  }, [
+    wallets,
+    transactions,
+    obligations,
+    settings.currency,
+    settings.salary_day,
+    settings.daily_closing_enabled,
+    settings.daily_closing_time,
+  ]);
+
+  // Foreground Evening 9:00 PM reminder & Daily Closing Time check (for Desktop + iPhone PWA + Android)
+  useEffect(() => {
+    if (!currentUser) return;
+    const checkEveningReminders = () => {
+      const now = new Date();
+      const todayKey = now.toISOString().slice(0, 10);
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+
+      // 1) 9:00 PM "Forgot to log today's expenses?"
+      if (now.getHours() >= 21 && localStorage.getItem('aurex_rem_9pm_date') !== todayKey) {
+        const hasTodayTx = transactions.some((t) => t.date === todayKey);
+        if (!hasTodayTx) {
+          localStorage.setItem('aurex_rem_9pm_date', todayKey);
+          sendSystemNotification(
+            'نسيت تسجل مصاريف النهاردة؟ 📝',
+            'سجّل مصاريف اليوم سريعاً قبل تقفيل اليوم في Aurex.'
+          );
+        }
+      }
+
+      // 2) Daily Closing time reminder (Pro)
+      const targetTime = settings.daily_closing_time || '22:00';
+      if (
+        settings.daily_closing_enabled !== false &&
+        hhmm >= targetTime &&
+        localStorage.getItem('aurex_rem_close_date') !== todayKey
+      ) {
+        localStorage.setItem('aurex_rem_close_date', todayKey);
+        sendSystemNotification(
+          'حان وقت تقفيل اليوم المالي 📊',
+          'افتح Aurex واضغط "تقفيل اليوم PDF + واتساب" لإرسال كشف حساب اليوم.'
+        );
+      }
+    };
+    checkEveningReminders();
+    const id = window.setInterval(checkEveningReminders, 120000);
+    return () => window.clearInterval(id);
+  }, [
+    currentUser,
+    transactions,
+    settings.daily_closing_enabled,
+    settings.daily_closing_time,
+    sendSystemNotification,
+  ]);
 
   const handleAddTransaction = async (tx: Omit<Transaction, 'id' | 'user_id' | 'created_at'>) => {
     await dataService.addTransaction(tx);
@@ -773,11 +863,27 @@ export default function App() {
   }
 
   const proStatus = getProStatus(settings.plan, settings.pro_expires_at, currentUser.role);
+  const userPhone = settings.user_phone || currentUser.phone || '';
+
+  const handleTriggerDailyClosing = () => {
+    const closingData = computeDailyClosingData({
+      transactions,
+      wallets,
+      budgets,
+      currency: settings.currency,
+      userName: settings.user_name || currentUser.name,
+      userPhone,
+    });
+    openDailyClosingPdfWindow(closingData);
+    openDailyClosingWhatsApp(closingData, userPhone);
+  };
+
   const renderProGate = (title: string, desc: string) => (
     <ProGate
       featureTitle={title}
       featureDescription={desc}
       userName={settings.user_name}
+      userPhone={userPhone}
       currentExpiry={settings.pro_expires_at}
       onActivated={async (patch) => {
         await handleUpdateSettings(patch);
@@ -993,6 +1099,10 @@ export default function App() {
               onInspect={setDrawerPayload}
               privacyMode={privacyMasked}
               onTogglePrivacy={togglePrivacyMode}
+              proStatus={proStatus}
+              userPhone={userPhone}
+              onTriggerDailyClosing={handleTriggerDailyClosing}
+              onOpenProUpgrade={() => setActiveTab('reports')}
             />
           )}
 
@@ -1195,6 +1305,7 @@ export default function App() {
                 analytics={analytics}
                 currency={settings.currency}
                 userName={currentUser.name}
+                onTriggerDailyClosing={handleTriggerDailyClosing}
               />
             ) : (
               renderProGate(
@@ -1222,6 +1333,7 @@ export default function App() {
               settings={settings}
               onUpdate={handleUpdateSettings}
               onResetData={handleResetData}
+              onTriggerDailyClosing={handleTriggerDailyClosing}
             />
           )}
           </Suspense>

@@ -13,6 +13,7 @@ import {
   QrCode,
   RefreshCw,
   CheckCircle2,
+  Phone,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { AuthUser, SyncTopology } from '../types';
@@ -29,7 +30,8 @@ interface AuthScreenProps {
   onRegister: (
     name: string,
     email: string,
-    password: string
+    password: string,
+    phone: string
   ) => Promise<{ ok: boolean; user?: AuthUser; error?: string }>;
 }
 
@@ -37,6 +39,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess, onRegist
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -115,9 +118,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess, onRegist
       await completeLoginFlow(email, password);
     } else {
       setError('');
+      const cleanEmail = email.trim();
+      const cleanPhone = phone.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        setError('يرجى إدخال بريد إلكتروني صحيح (مثال: name@example.com).');
+        return;
+      }
+      if (cleanPhone.replace(/\D/g, '').length < 10) {
+        setError('رقم التليفون إلزامي — أدخل رقم موبايل صحيح (مثل 010xxxxxxxx).');
+        return;
+      }
       setBusy(true);
       try {
-        const res = await onRegister(name, email, password);
+        const res = await onRegister(name, cleanEmail, password, cleanPhone);
         if (!res.ok) setError(res.error || 'حدث خطأ أثناء إنشاء الحساب.');
       } finally {
         setBusy(false);
@@ -244,20 +257,42 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess, onRegist
           )}
 
           <div>
-            <label className="block text-xs text-slate-400 mb-1.5">اسم المستخدم أو البريد الإلكتروني</label>
+            <label className="block text-xs text-slate-400 mb-1.5">
+              {mode === 'register' ? 'البريد الإلكتروني (إلزامي)' : 'اسم المستخدم أو البريد الإلكتروني'}
+            </label>
             <div className="relative">
               <Mail className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
               <input
-                type="text"
+                type={mode === 'register' ? 'email' : 'text'}
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="أدخل اسم المستخدم..."
+                placeholder={mode === 'register' ? 'name@example.com' : 'أدخل اسم المستخدم أو البريد...'}
                 className="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl pr-10 pl-4 py-3 text-sm text-white outline-none"
                 dir="ltr"
               />
             </div>
           </div>
+
+          {mode === 'register' && (
+            <div>
+              <label className="block text-xs text-slate-400 mb-1.5">
+                رقم التليفون / الواتساب (إلزامي)
+              </label>
+              <div className="relative">
+                <Phone className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="tel"
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="010xxxxxxxx"
+                  className="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl pr-10 pl-4 py-3 text-sm text-white outline-none"
+                  dir="ltr"
+                />
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="block text-xs text-slate-400 mb-1.5">كلمة المرور</label>

@@ -28,7 +28,8 @@ interface AurexElectronAPI {
   register: (
     name: string,
     email: string,
-    password: string
+    password: string,
+    phone?: string
   ) => Promise<{ ok: boolean; user?: AuthUser; error?: string }>;
   logout: () => Promise<{ ok: boolean }>;
 
@@ -458,21 +459,30 @@ export const dataService = {
   async register(
     name: string,
     email: string,
-    password: string
+    password: string,
+    phone = ''
   ): Promise<{ ok: boolean; user?: AuthUser; error?: string }> {
-    if (window.mizanAPI) return window.mizanAPI.register(name, email, password);
+    if (window.mizanAPI) return window.mizanAPI.register(name, email, password, phone);
     const idClean = normDigits(email).trim().toLowerCase();
     const pwClean = normDigits(password).trim();
+    const phoneClean = normDigits(phone).trim();
     if (!name.trim() || !idClean || !pwClean) {
-      return { ok: false, error: 'يرجى إدخال الاسم واسم المستخدم وكلمة المرور.' };
+      return { ok: false, error: 'يرجى إدخال الاسم والبريد الإلكتروني وكلمة المرور.' };
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(idClean)) {
+      return { ok: false, error: 'يرجى إدخال بريد إلكتروني صحيح (مثال: name@example.com).' };
+    }
+    if (phoneClean.replace(/\D/g, '').length < 10) {
+      return { ok: false, error: 'رقم التليفون إلزامي (يرجى إدخال رقم موبايل صحيح مثل 010xxxxxxxx).' };
     }
     const customRaw = localStorage.getItem('aurex_mobile_users_v1');
     const customUsers: Array<AuthUser & { password?: string; username?: string }> = customRaw ? JSON.parse(customRaw) : [];
     const u: AuthUser & { password?: string; username?: string } = {
       id: Date.now(),
-      username: idClean,
+      username: idClean.split('@')[0],
       name: name.trim(),
-      email: idClean.includes('@') ? idClean : `${idClean}@aurex.local`,
+      email: idClean,
+      phone: phoneClean,
       password: pwClean,
       role: 'family_member',
       role_name_ar: 'عضو عائلة / شريك',
@@ -482,9 +492,22 @@ export const dataService = {
       created_at: new Date().toISOString(),
     };
     customUsers.push(u);
-    localStorage.setItem('aurex_mobile_users_v1', JSON.stringify(customUsers));
-    localStorage.setItem('aurex_web_user', JSON.stringify(u));
-    sessionStorage.setItem('aurex_web_user', JSON.stringify(u));
+    const usersStr = JSON.stringify(customUsers);
+    const userStr = JSON.stringify(u);
+    localStorage.setItem('aurex_mobile_users_v1', usersStr);
+    localStorage.setItem('aurex_web_user', userStr);
+    sessionStorage.setItem('aurex_web_user', userStr);
+    // Also persist user_name & user_phone into local store settings
+    const store = getLocalStore();
+    store.settings.user_name = name.trim();
+    store.settings.user_phone = phoneClean;
+    saveLocalStore(store);
+    import('./persistentStorage')
+      .then((m) => {
+        m.mirrorKeyToVault('aurex_mobile_users_v1', usersStr);
+        m.mirrorKeyToVault('aurex_web_user', userStr);
+      })
+      .catch(() => undefined);
     return { ok: true, user: u };
   },
 
@@ -1567,12 +1590,12 @@ export const dataService = {
 
   async getVersionInfo(): Promise<{ version: string; platform: string; arch: string }> {
     if (window.mizanAPI) return window.mizanAPI.getVersionInfo();
-    return { version: '2.7.0', platform: 'mobile', arch: 'arm64' };
+    return { version: '2.8.0', platform: 'mobile', arch: 'arm64' };
   },
 
   async checkGithubUpdate(
     repoUrl = 'https://github.com/Ezzeldeenr/Aurex.git',
-    currentVersion = '2.7.0'
+    currentVersion = '2.8.0'
   ): Promise<{
     success: boolean;
     hasUpdate: boolean;
@@ -1656,7 +1679,7 @@ export const dataService = {
     };
   },
 
-  async checkOtaUpdate(currentVersion = '2.7.0'): Promise<{
+  async checkOtaUpdate(currentVersion = '2.8.0'): Promise<{
     hasUpdate: boolean;
     latestVersion: string;
     downloadUrl?: string;

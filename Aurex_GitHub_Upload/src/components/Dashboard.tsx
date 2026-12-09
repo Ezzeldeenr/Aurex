@@ -20,8 +20,13 @@ import {
   EyeOff,
   ChevronDown,
   RefreshCw,
+  Crown,
+  FileDown,
+  MessageCircle,
+  TrendingDown,
 } from 'lucide-react';
 import { dataService, parsePairingPayload, resolveMobileServerUrl } from '../lib/dataService';
+import { buildWhatsAppProUrl, getOrCreateDeviceId } from '../lib/license';
 import {
   ResponsiveContainer,
   PieChart,
@@ -69,6 +74,10 @@ interface DashboardProps {
   onInspect: (payload: DrawerPayload) => void;
   privacyMode: boolean;
   onTogglePrivacy: () => void;
+  proStatus?: { active: boolean; perpetual: boolean; daysLeft: number | null; expiresAt: string };
+  userPhone?: string;
+  onTriggerDailyClosing?: () => void;
+  onOpenProUpgrade?: () => void;
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -92,6 +101,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   onInspect,
   privacyMode,
   onTogglePrivacy,
+  proStatus,
+  userPhone,
+  onTriggerDailyClosing,
+  onOpenProUpgrade,
 }) => {
   const [editingSalary, setEditingSalary] = useState(false);
   const [salaryDraft, setSalaryDraft] = useState(String(monthlySalary || ''));
@@ -178,6 +191,25 @@ export const Dashboard: React.FC<DashboardProps> = ({
         ? Math.round(((analytics.totalExpense - prevMonthExpense) / prevMonthExpense) * 100)
         : null;
 
+    // 3. Spending Leak Detector (biggest category jump vs last month)
+    const prevCatMap: Record<string, number> = {};
+    for (const t of transactions) {
+      if (t.type === 'expense' && t.source !== 'transfer' && t.date.startsWith(prevYm)) {
+        prevCatMap[t.category] = (prevCatMap[t.category] || 0) + t.amount;
+      }
+    }
+    let spendingLeak: { categoryId: string; label: string; diff: number; pct: number; current: number } | null = null;
+    for (const c of analytics.categories) {
+      const prevAmt = prevCatMap[c.categoryId] || 0;
+      const diff = c.spent - prevAmt;
+      if (prevAmt > 0 && diff >= 100) {
+        const pct = Math.round((diff / prevAmt) * 100);
+        if (pct >= 20 && (!spendingLeak || diff > spendingLeak.diff)) {
+          spendingLeak = { categoryId: c.categoryId, label: c.label, diff, pct, current: c.spent };
+        }
+      }
+    }
+
     return {
       invTotal,
       invProfit: invTotal - invCost,
@@ -188,6 +220,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       daysToPayday,
       totalWalletBal,
       momPct,
+      spendingLeak,
     };
   }, [analytics, investments, wallets, obligations, settings.salary_day, transactions]);
 
@@ -228,7 +261,101 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <Sparkles className="w-4 h-4" />
             <span>اسأل المساعد الذكي</span>
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (proStatus?.active && onTriggerDailyClosing) {
+                onTriggerDailyClosing();
+              } else if (onOpenProUpgrade) {
+                onOpenProUpgrade();
+              }
+            }}
+            className="px-4 py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-sm font-extrabold text-emerald-300 flex items-center gap-2 transition"
+          >
+            <FileDown className="w-4 h-4" />
+            <span>تقفيل اليوم PDF + واتساب</span>
+            {!proStatus?.active && (
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">Pro</span>
+            )}
+          </button>
         </div>
+      </div>
+
+      {/* 5-Day Pro Expiry Reminder Banner */}
+      {proStatus?.active && !proStatus.perpetual && proStatus.daysLeft !== null && proStatus.daysLeft <= 5 && (
+        <div className="p-3.5 rounded-2xl bg-gradient-to-l from-amber-500/20 via-amber-500/10 to-slate-900 border border-amber-500/45 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Crown className="w-5 h-5 text-amber-400 shrink-0" />
+            <div className="text-xs">
+              <p className="font-extrabold text-amber-300">
+                متبقي {proStatus.daysLeft} {proStatus.daysLeft === 1 ? 'يوم واحد' : 'أيام'} على انتهاء اشتراك Aurex Pro (ينتهي {proStatus.expiresAt})
+              </p>
+              <p className="text-slate-300 text-[11px]">
+                جدّد الآن بخصم يصل إلى 15% للحفاظ على المساعد الذكي وتقرير تقفيل اليوم بدون انقطاع.
+              </p>
+            </div>
+          </div>
+          <a
+            href={buildWhatsAppProUrl(settings.user_name, {
+              deviceId: getOrCreateDeviceId(),
+              planId: '12M',
+              phone: userPhone,
+              isRenewal: true,
+            })}
+            target="_blank"
+            rel="noreferrer"
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            <span>تجديد الاشتراك الآن</span>
+          </a>
+        </div>
+      )}
+
+      {/* Spending Leak Detection Card */}
+      {stats.spendingLeak && (
+        <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/35 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <TrendingDown className="w-5 h-5 text-rose-400 shrink-0" />
+            <div className="text-xs">
+              <p className="font-extrabold text-rose-300">
+                كشف التسريب المالي: بند «{stats.spendingLeak.label}» زاد بنسبة {stats.spendingLeak.pct}% عن الشهر الماضي!
+              </p>
+              <p className="text-slate-300 text-[11px]">
+                زيادة قدرها +{privacyMode ? '••••' : formatMoney(stats.spendingLeak.diff, currency)} (الإجمالي هذا الشهر:{' '}
+                {privacyMode ? '••••' : formatMoney(stats.spendingLeak.current, currency)})
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onInspect({ kind: 'category', categoryId: stats.spendingLeak!.categoryId })}
+            className="px-3.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 text-xs font-extrabold shrink-0"
+          >
+            مراجعة البند
+          </button>
+        </div>
+      )}
+
+      {/* Mobile Quick Daily Closing Bar */}
+      <div className="flex lg:hidden items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            if (proStatus?.active && onTriggerDailyClosing) {
+              onTriggerDailyClosing();
+            } else if (onOpenProUpgrade) {
+              onOpenProUpgrade();
+            }
+          }}
+          className="w-full py-2.5 px-3.5 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/35 text-xs font-extrabold text-emerald-300 flex items-center justify-center gap-2 transition"
+        >
+          <FileDown className="w-4 h-4" />
+          <span>تقرير تقفيل اليوم المالي (PDF + واتساب)</span>
+          {!proStatus?.active && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px]">Pro</span>
+          )}
+        </button>
       </div>
 
       {/* Compact 1-Line Mobile Sync Pill (expandable only when setting passkey) */}

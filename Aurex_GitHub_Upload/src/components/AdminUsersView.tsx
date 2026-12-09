@@ -165,7 +165,9 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
   const [maxLimit, setMaxLimit] = useState('0');
   const [msg, setMsg] = useState('');
   const [proKeyMonths, setProKeyMonths] = useState<1 | 3 | 6 | 12>(1);
+  const [proKeyDeviceId, setProKeyDeviceId] = useState('');
   const [generatedProKey, setGeneratedProKey] = useState('');
+  const [proKeyError, setProKeyError] = useState('');
 
   // License form
   const [activationCode, setActivationCode] = useState('');
@@ -531,48 +533,73 @@ export const AdminUsersView: React.FC<AdminUsersViewProps> = ({
       {/* ==================== TAB 1: USERS & PRO SUBSCRIPTIONS ==================== */}
       {section === 'users' && (
         <div className="space-y-5">
-          {/* Super-Admin-Only Monthly Pro Key Issuer */}
+          {/* Super-Admin-Only Device-Bound Pro Key Issuer */}
           <div className="bg-gradient-to-l from-amber-950/35 via-slate-900 to-slate-900 border border-amber-500/35 rounded-2xl p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-extrabold text-amber-300 flex items-center gap-2">
                   <KeyRound className="w-4 h-4" />
-                  <span>إصدار كود اشتراك Aurex Pro (للأدمن فقط)</span>
+                  <span>إصدار كود اشتراك Aurex Pro حصري لجهاز العميل (للأدمن فقط)</span>
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  البرنامج مفتوح مجاناً مدى الحياة — هذا الكود يفتح مميزات Pro للمدة التي تحددها فقط.
+                  أدخل كود جهاز العميل (اللي بعتهولك على واتساب زي AX-7F3K) واختر الباقة — الكود هيشتغل على جهازه فقط ولمرة واحدة!
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={proKeyMonths}
-                  onChange={(e) => setProKeyMonths(Number(e.target.value) as 1 | 3 | 6 | 12)}
-                  className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none"
-                >
-                  <option value={1}>شهر واحد (30 يوماً)</option>
-                  <option value={3}>3 شهور (90 يوماً)</option>
-                  <option value={6}>6 شهور (180 يوماً)</option>
-                  <option value={12}>سنة كاملة (12 شهراً)</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => setGeneratedProKey(generateAurexLicenseKey(proKeyMonths))}
-                  className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition"
-                >
-                  إصدار كود Pro
-                </button>
-              </div>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={proKeyDeviceId}
+                onChange={(e) => {
+                  setProKeyDeviceId(e.target.value.toUpperCase());
+                  setProKeyError('');
+                }}
+                placeholder="كود جهاز العميل (مثال: AX-7F3K)"
+                dir="ltr"
+                className="flex-1 min-w-[200px] bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl px-3.5 py-2 text-xs font-mono font-bold text-amber-300 outline-none"
+              />
+              <select
+                value={proKeyMonths}
+                onChange={(e) => setProKeyMonths(Number(e.target.value) as 1 | 3 | 6 | 12)}
+                className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none"
+              >
+                <option value={1}>شهري — 70 ج.م (30 يوماً)</option>
+                <option value={3}>ربع سنوي — 200 ج.م (خصم 5%)</option>
+                <option value={6}>نصف سنوي — 378 ج.م (خصم 10%)</option>
+                <option value={12}>سنوي — 714 ج.م (خصم 15%)</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    setProKeyError('');
+                    const k = generateAurexLicenseKey(proKeyMonths, proKeyDeviceId);
+                    setGeneratedProKey(k);
+                  } catch (e) {
+                    setProKeyError(e instanceof Error ? e.message : 'أدخل كود جهاز العميل أولاً');
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition"
+              >
+                توليد كود حصري للجهاز
+              </button>
+            </div>
+            {proKeyError && <p className="text-xs font-bold text-rose-400">{proKeyError}</p>}
             {generatedProKey && (
               <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-950 border border-amber-500/40">
-                <code className="text-sm font-mono font-extrabold text-amber-300 tracking-wider" dir="ltr">
-                  {generatedProKey}
-                </code>
+                <div>
+                  <code className="text-sm font-mono font-extrabold text-amber-300 tracking-wider" dir="ltr">
+                    {generatedProKey}
+                  </code>
+                  <p className="text-[10px] text-emerald-400 mt-0.5">
+                    مقفول حصرياً على الجهاز: {proKeyDeviceId.trim()} • يُستخدم مرة واحدة فقط ✓
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
                     navigator.clipboard?.writeText(generatedProKey);
-                    setMsg('تم نسخ كود اشتراك Pro بنجاح ✓');
+                    setMsg('تم نسخ كود اشتراك Pro الحصري بنجاح ✓');
                   }}
                   className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white"
                 >

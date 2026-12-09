@@ -33,6 +33,7 @@ export interface SessionUser {
   username: string;
   name: string;
   email: string;
+  phone?: string;
   avatar_url?: string;
   role: UserRole;
   role_name_ar: string;
@@ -157,6 +158,7 @@ export class AurexDatabase {
         username TEXT UNIQUE,
         name TEXT NOT NULL DEFAULT 'مستخدم Aurex',
         email TEXT UNIQUE NOT NULL,
+        phone TEXT NOT NULL DEFAULT '',
         avatar_url TEXT NOT NULL DEFAULT '',
         password_hash TEXT NOT NULL,
         role TEXT NOT NULL DEFAULT 'family_member',
@@ -416,6 +418,7 @@ export class AurexDatabase {
     };
 
     addColIfMissing('users', 'username', 'TEXT');
+    addColIfMissing('users', 'phone', "TEXT NOT NULL DEFAULT ''");
     addColIfMissing('users', 'avatar_url', "TEXT NOT NULL DEFAULT ''");
     addColIfMissing('users', 'role_name_ar', "TEXT NOT NULL DEFAULT 'عضو عائلة / شريك'");
     addColIfMissing('users', 'allowed_modules', "TEXT NOT NULL DEFAULT '[]'");
@@ -523,6 +526,7 @@ export class AurexDatabase {
 
     // Re-ensure columns exist even if an earlier migration rebuilt users without avatar_url!
     addColIfMissing('users', 'username', 'TEXT');
+    addColIfMissing('users', 'phone', "TEXT NOT NULL DEFAULT ''");
     addColIfMissing('users', 'avatar_url', "TEXT NOT NULL DEFAULT ''");
     addColIfMissing('users', 'role_name_ar', "TEXT NOT NULL DEFAULT 'عضو عائلة / شريك'");
     addColIfMissing('users', 'allowed_modules', "TEXT NOT NULL DEFAULT '[]'");
@@ -1099,19 +1103,26 @@ export class AurexDatabase {
   register(
     name: string,
     identifier: string,
-    password: string
+    password: string,
+    phone = ''
   ): { ok: boolean; user?: SessionUser; error?: string } {
     try {
       const cleanId = normalizeDigits(identifier).trim().toLowerCase();
       const cleanName = name.trim();
       const cleanPass = normalizeDigits(password).trim();
+      const cleanPhone = normalizeDigits(phone).trim();
       if (!cleanName || !cleanId || !cleanPass) {
-        return { ok: false, error: 'يرجى إدخال الاسم واسم المستخدم وكلمة المرور.' };
+        return { ok: false, error: 'يرجى إدخال الاسم والبريد الإلكتروني وكلمة المرور.' };
       }
-      const username = cleanId.includes('@') ? cleanId.split('@')[0] : cleanId;
-      const email = cleanId.includes('@')
-        ? cleanId
-        : `${username.replace(/[^a-z0-9_.-]/gi, 'u')}_${Date.now().toString(36)}@aurex.local`;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanId)) {
+        return { ok: false, error: 'يرجى إدخال بريد إلكتروني صحيح (مثال: name@example.com).' };
+      }
+      const phoneDigits = cleanPhone.replace(/\D/g, '');
+      if (phoneDigits.length < 10) {
+        return { ok: false, error: 'رقم التليفون إلزامي (يرجى إدخال رقم موبايل صحيح مثل 010xxxxxxxx).' };
+      }
+      const email = cleanId;
+      const username = cleanId.split('@')[0];
 
       const exists = this.queryAll<{ id: number }>(
         `SELECT id FROM users WHERE lower(email) = ? OR lower(username) = ?`,
@@ -1123,9 +1134,9 @@ export class AurexDatabase {
 
       const passHash = hashPassword256(cleanPass);
       this.db.run(
-        `INSERT INTO users (username, name, email, avatar_url, password_hash, role, role_name_ar, plan, currency, is_active)
-         VALUES (?, ?, ?, '', ?, 'family_member', ?, 'free', 'ج.م', 1)`,
-        [username, cleanName, email, passHash, ROLE_LABELS_AR.family_member]
+        `INSERT INTO users (username, name, email, phone, avatar_url, password_hash, role, role_name_ar, plan, currency, is_active)
+         VALUES (?, ?, ?, ?, '', ?, 'family_member', ?, 'free', 'ج.م', 1)`,
+        [username, cleanName, email, cleanPhone, passHash, ROLE_LABELS_AR.family_member]
       );
       const id = this.queryAll<{ id: number }>(`SELECT last_insert_rowid() as id`)[0].id;
       this.db.run(
@@ -1134,11 +1145,15 @@ export class AurexDatabase {
         [id]
       );
       this.seedUserDefaults(id, cleanName, 'free', false);
-      this.logAudit(id, cleanName, 'family_member', 'REGISTER', 'auth', `إنشاء حساب جديد (${username})`);
+      this.db.run(
+        `INSERT OR REPLACE INTO user_settings (user_id, key, value) VALUES (?, 'user_phone', ?)`,
+        [id, cleanPhone]
+      );
+      this.logAudit(id, cleanName, 'family_member', 'REGISTER', 'auth', `إنشاء حساب جديد (${email} • ${cleanPhone})`);
       this.bumpRevision();
       this.save();
 
-      return this.login(username, cleanPass);
+      return this.login(email, cleanPass);
     } catch (e) {
       return {
         ok: false,

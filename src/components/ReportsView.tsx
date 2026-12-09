@@ -20,6 +20,7 @@ interface ReportsViewProps {
   analytics: ConsumptionAnalytics;
   currency: string;
   userName: string;
+  onTriggerDailyClosing?: () => void;
 }
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
@@ -28,6 +29,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   analytics,
   currency,
   userName,
+  onTriggerDailyClosing,
 }) => {
   const [exportMsg, setExportMsg] = useState('');
 
@@ -103,6 +105,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          {onTriggerDailyClosing && (
+            <button
+              type="button"
+              onClick={onTriggerDailyClosing}
+              className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm flex items-center gap-2 transition shadow-lg shadow-amber-500/20"
+            >
+              <FileDown className="w-4 h-4" />
+              <span>تقفيل اليوم PDF + واتساب</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handleShareWhatsApp}
