@@ -1,3 +1,4 @@
+import { decryptStorageSync, encryptStorageSync } from './vaultCrypto';
 import {
   AuditLog,
   AuthUser,
@@ -29,7 +30,8 @@ interface AurexElectronAPI {
     name: string,
     email: string,
     password: string,
-    phone?: string
+    phone?: string,
+    username?: string
   ) => Promise<{ ok: boolean; user?: AuthUser; error?: string }>;
   logout: () => Promise<{ ok: boolean }>;
 
@@ -343,8 +345,15 @@ interface LocalStore {
 }
 
 function getLocalStore(): LocalStore {
-  const existing = localStorage.getItem(LS_KEY);
-  if (existing) return JSON.parse(existing);
+  const existingRaw = localStorage.getItem(LS_KEY);
+  const existing = decryptStorageSync(existingRaw);
+  if (existing) {
+    try {
+      return JSON.parse(existing);
+    } catch {
+      // fall through to fresh store
+    }
+  }
   // Fresh install starts 100% clean (zero sample data); existing users keep all their data on update!
   const initial: LocalStore = {
     nextId: 100,
@@ -373,7 +382,8 @@ function getLocalStore(): LocalStore {
 
 function saveLocalStore(store: LocalStore) {
   const serialized = JSON.stringify(store);
-  localStorage.setItem(LS_KEY, serialized);
+  const encrypted = encryptStorageSync(serialized);
+  localStorage.setItem(LS_KEY, encrypted);
   import('./persistentStorage').then((m) => m.mirrorKeyToVault(LS_KEY, serialized)).catch(() => undefined);
 }
 
@@ -384,7 +394,8 @@ export const dataService = {
 
   async getCurrentUser(): Promise<AuthUser | null> {
     if (window.mizanAPI) return window.mizanAPI.getCurrentUser();
-    const saved = localStorage.getItem('aurex_web_user') || sessionStorage.getItem('aurex_web_user');
+    const raw = localStorage.getItem('aurex_web_user') || sessionStorage.getItem('aurex_web_user');
+    const saved = decryptStorageSync(raw);
     return saved ? JSON.parse(saved) : null;
   },
 
@@ -460,14 +471,16 @@ export const dataService = {
     name: string,
     email: string,
     password: string,
-    phone = ''
+    phone = '',
+    username = ''
   ): Promise<{ ok: boolean; user?: AuthUser; error?: string }> {
-    if (window.mizanAPI) return window.mizanAPI.register(name, email, password, phone);
+    if (window.mizanAPI) return window.mizanAPI.register(name, email, password, phone, username);
     const idClean = normDigits(email).trim().toLowerCase();
+    const userClean = normDigits(username || idClean.split('@')[0]).trim().toLowerCase().replace(/\s+/g, '');
     const pwClean = normDigits(password).trim();
     const phoneClean = normDigits(phone).trim();
-    if (!name.trim() || !idClean || !pwClean) {
-      return { ok: false, error: 'يرجى إدخال الاسم والبريد الإلكتروني وكلمة المرور.' };
+    if (!name.trim() || !userClean || !idClean || !pwClean) {
+      return { ok: false, error: 'يرجى إدخال الاسم واسم المستخدم والبريد الإلكتروني وكلمة المرور.' };
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(idClean)) {
       return { ok: false, error: 'يرجى إدخال بريد إلكتروني صحيح (مثال: name@example.com).' };
@@ -477,9 +490,12 @@ export const dataService = {
     }
     const customRaw = localStorage.getItem('aurex_mobile_users_v1');
     const customUsers: Array<AuthUser & { password?: string; username?: string }> = customRaw ? JSON.parse(customRaw) : [];
+    if (customUsers.some((x) => x.username?.toLowerCase() === userClean || x.email?.toLowerCase() === idClean)) {
+      return { ok: false, error: 'اسم المستخدم أو البريد الإلكتروني مسجل بالفعل.' };
+    }
     const u: AuthUser & { password?: string; username?: string } = {
       id: Date.now(),
-      username: idClean.split('@')[0],
+      username: userClean,
       name: name.trim(),
       email: idClean,
       phone: phoneClean,
@@ -1590,12 +1606,12 @@ export const dataService = {
 
   async getVersionInfo(): Promise<{ version: string; platform: string; arch: string }> {
     if (window.mizanAPI) return window.mizanAPI.getVersionInfo();
-    return { version: '2.8.0', platform: 'mobile', arch: 'arm64' };
+    return { version: '3.0.0', platform: 'mobile', arch: 'arm64' };
   },
 
   async checkGithubUpdate(
     repoUrl = 'https://github.com/Ezzeldeenr/Aurex.git',
-    currentVersion = '2.8.0'
+    currentVersion = '3.0.0'
   ): Promise<{
     success: boolean;
     hasUpdate: boolean;
@@ -1679,7 +1695,7 @@ export const dataService = {
     };
   },
 
-  async checkOtaUpdate(currentVersion = '2.8.0'): Promise<{
+  async checkOtaUpdate(currentVersion = '3.0.0'): Promise<{
     hasUpdate: boolean;
     latestVersion: string;
     downloadUrl?: string;

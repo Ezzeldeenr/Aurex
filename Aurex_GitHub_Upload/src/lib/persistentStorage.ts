@@ -2,6 +2,8 @@
  * Dual-Layer iOS/Safari Durable Storage (IndexedDB + localStorage + Storage Persistence API).
  * Prevents iPhone Safari PWA from ever wiping user data or resetting to square one on app updates!
  */
+import { decryptVaultAesGcm, encryptVaultAesGcm } from './vaultCrypto';
+
 const DB_NAME = 'aurex_durable_vault_v1';
 const STORE_NAME = 'kv';
 
@@ -39,9 +41,10 @@ export async function mirrorKeyToVault(key: string, value: string): Promise<void
   try {
     const db = await openVaultDb();
     if (!db) return;
+    const encrypted = await encryptVaultAesGcm(value);
     await new Promise<void>((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(value, key);
+      tx.objectStore(STORE_NAME).put(encrypted, key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
@@ -93,25 +96,38 @@ export async function hydrateDurableStorage(): Promise<void> {
       for (const key of CRITICAL_KEYS) {
         const lsVal = localStorage.getItem(key);
         if (lsVal !== null && lsVal !== '') {
-          // Keep IndexedDB backup fresh
-          try {
-            store.put(lsVal, key);
-          } catch {
-            // ignore
-          }
-          done();
-        } else {
-          // localStorage was evicted -> recover from IndexedDB!
-          const getReq = store.get(key);
-          getReq.onsuccess = () => {
-            if (typeof getReq.result === 'string' && getReq.result.length > 0) {
+          // Keep IndexedDB backup fresh & AES-256-GCM encrypted
+          encryptVaultAesGcm(lsVal)
+            .then((enc) => {
               try {
-                localStorage.setItem(key, getReq.result);
+                const wtx = db.transaction(STORE_NAME, 'readwrite');
+                wtx.objectStore(STORE_NAME).put(enc, key);
               } catch {
                 // ignore
               }
+            })
+            .catch(() => undefined);
+          done();
+        } else {
+          // localStorage was evicted -> recover & decrypt from IndexedDB!
+          const getReq = store.get(key);
+          getReq.onsuccess = () => {
+            if (typeof getReq.result === 'string' && getReq.result.length > 0) {
+              decryptVaultAesGcm(getReq.result)
+                .then((plain) => {
+                  if (plain) {
+                    try {
+                      localStorage.setItem(key, plain);
+                    } catch {
+                      // ignore
+                    }
+                  }
+                  done();
+                })
+                .catch(() => done());
+            } else {
+              done();
             }
-            done();
           };
           getReq.onerror = () => done();
         }

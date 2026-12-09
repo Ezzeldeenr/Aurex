@@ -111,6 +111,37 @@ export function computeHardwareFingerprint(): string {
   return 'AXHW-' + crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16).toUpperCase();
 }
 
+const DB_ENC_MAGIC = Buffer.from('AUREX_ENC_V1');
+
+function deriveDbVaultKey(): Buffer {
+  const hw = computeHardwareFingerprint();
+  return crypto.scryptSync(`${hw}|AUREX_VAULT_KEY_2026`, 'aurex-sqlite-gcm-salt', 32);
+}
+
+function encryptDbBuffer(plain: Uint8Array): Buffer {
+  const key = deriveDbVaultKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(Buffer.from(plain)), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return Buffer.concat([DB_ENC_MAGIC, iv, tag, encrypted]);
+}
+
+function decryptDbBuffer(raw: Buffer): Buffer {
+  if (raw.length > DB_ENC_MAGIC.length + 28 && raw.subarray(0, DB_ENC_MAGIC.length).equals(DB_ENC_MAGIC)) {
+    const key = deriveDbVaultKey();
+    const offset = DB_ENC_MAGIC.length;
+    const iv = raw.subarray(offset, offset + 12);
+    const tag = raw.subarray(offset + 12, offset + 28);
+    const ciphertext = raw.subarray(offset + 28);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  }
+  // Legacy unencrypted SQLite file -> opens seamlessly and auto-encrypts on next save()!
+  return raw;
+}
+
 export class AurexDatabase {
   private db!: SqlJsDatabase;
   private dbPath: string;
@@ -136,7 +167,8 @@ export class AurexDatabase {
     const exists = fs.existsSync(this.dbPath);
     if (exists) {
       const fileBuffer = fs.readFileSync(this.dbPath);
-      this.db = new SQL.Database(fileBuffer);
+      const plainBuffer = decryptDbBuffer(fileBuffer);
+      this.db = new SQL.Database(plainBuffer);
     } else {
       this.db = new SQL.Database();
     }
@@ -799,7 +831,8 @@ export class AurexDatabase {
 
   save(): void {
     const data = this.db.export();
-    fs.writeFileSync(this.dbPath, Buffer.from(data));
+    const encrypted = encryptDbBuffer(data);
+    fs.writeFileSync(this.dbPath, encrypted);
   }
 
   getDbPath(): string {
@@ -1104,15 +1137,20 @@ export class AurexDatabase {
     name: string,
     identifier: string,
     password: string,
-    phone = ''
+    phone = '',
+    explicitUsername = ''
   ): { ok: boolean; user?: SessionUser; error?: string } {
     try {
       const cleanId = normalizeDigits(identifier).trim().toLowerCase();
       const cleanName = name.trim();
       const cleanPass = normalizeDigits(password).trim();
       const cleanPhone = normalizeDigits(phone).trim();
-      if (!cleanName || !cleanId || !cleanPass) {
-        return { ok: false, error: 'يرجى إدخال الاسم والبريد الإلكتروني وكلمة المرور.' };
+      const cleanUsername = normalizeDigits(explicitUsername || cleanId.split('@')[0])
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, '');
+      if (!cleanName || !cleanUsername || !cleanId || !cleanPass) {
+        return { ok: false, error: 'يرجى إدخال الاسم واسم المستخدم والبريد الإلكتروني وكلمة المرور.' };
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanId)) {
         return { ok: false, error: 'يرجى إدخال بريد إلكتروني صحيح (مثال: name@example.com).' };
@@ -1122,7 +1160,7 @@ export class AurexDatabase {
         return { ok: false, error: 'رقم التليفون إلزامي (يرجى إدخال رقم موبايل صحيح مثل 010xxxxxxxx).' };
       }
       const email = cleanId;
-      const username = cleanId.split('@')[0];
+      const username = cleanUsername;
 
       const exists = this.queryAll<{ id: number }>(
         `SELECT id FROM users WHERE lower(email) = ? OR lower(username) = ?`,

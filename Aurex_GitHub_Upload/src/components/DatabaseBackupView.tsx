@@ -31,7 +31,7 @@ export const DatabaseBackupView: React.FC<DatabaseBackupViewProps> = ({ onRestor
   const [retentionDays, setRetentionDays] = useState(7);
   const [autoDaily, setAutoDaily] = useState(true);
   const [dbPath, setDbPath] = useState('');
-  const [versionInfo, setVersionInfo] = useState({ version: '2.8.0', platform: 'win32', arch: 'x64' });
+  const [versionInfo, setVersionInfo] = useState({ version: '3.0.0', platform: 'win32', arch: 'x64' });
 
   // GitHub Auto-Update State (bound to https://github.com/Ezzeldeenr/Aurex.git)
   const [githubRepoUrl, setGithubRepoUrl] = useState(

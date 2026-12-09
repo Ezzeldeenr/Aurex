@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { FileDown, BarChart3, Award, CheckCircle2, Share2 } from 'lucide-react';
+import { FileDown, BarChart3, Award, CheckCircle2, Share2, FileSpreadsheet } from 'lucide-react';
+import { exportTransactionsToExcel } from '../lib/excelExport';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -10,12 +11,14 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
-import { Investment, Transaction, formatMoney, getCategoryMeta } from '../types';
+import { Investment, Transaction, EXPENSE_CATEGORIES, formatMoney, getCategoryMeta } from '../types';
 import { ConsumptionAnalytics } from '../lib/alertsEngine';
 import { dataService } from '../lib/dataService';
+import { saveRealDailyClosingPdf } from '../lib/dailyClosingPdf';
 
 interface ReportsViewProps {
   transactions: Transaction[];
+  wallets?: Array<{ id: number; name: string }>;
   investments: Investment[];
   analytics: ConsumptionAnalytics;
   currency: string;
@@ -25,6 +28,7 @@ interface ReportsViewProps {
 
 export const ReportsView: React.FC<ReportsViewProps> = ({
   transactions,
+  wallets = [],
   investments,
   analytics,
   currency,
@@ -32,6 +36,76 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onTriggerDailyClosing,
 }) => {
   const [exportMsg, setExportMsg] = useState('');
+
+  // Compare Any 2 Months Side-by-Side (Pro)
+  const availableMonths = useMemo(() => {
+    const set = new Set<string>([analytics.month]);
+    for (const t of transactions) {
+      if (t.date && t.date.length >= 7) set.add(t.date.slice(0, 7));
+    }
+    return Array.from(set).sort().reverse();
+  }, [transactions, analytics.month]);
+
+  const [monthA, setMonthA] = useState(() => analytics.month);
+  const [monthB, setMonthB] = useState(() => {
+    const d = new Date();
+    d.setMonth(d.getMonth() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  });
+
+  const compareData = useMemo(() => {
+    const summarize = (ym: string) => {
+      const mTx = transactions.filter((t) => t.date.startsWith(ym) && t.source !== 'transfer');
+      const inc = mTx.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+      const exp = mTx.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      return { inc, exp, net: inc - exp, count: mTx.length };
+    };
+    const a = summarize(monthA);
+    const b = summarize(monthB);
+    return {
+      a,
+      b,
+      diffInc: a.inc - b.inc,
+      diffExp: a.exp - b.exp,
+      diffNet: a.net - b.net,
+    };
+  }, [transactions, monthA, monthB]);
+
+  // Focused Mini-Statement PDF (Single Wallet or Single Category)
+  const [focusType, setFocusType] = useState<'category' | 'wallet'>('category');
+  const [focusValue, setFocusValue] = useState<string>('food');
+
+  const handleExportFocusedPdf = async () => {
+    const filtered = transactions.filter((t) =>
+      focusType === 'category'
+        ? t.category === focusValue
+        : String(t.wallet_id || '') === focusValue
+    );
+    const focusLabel =
+      focusType === 'category'
+        ? getCategoryMeta(focusValue).label
+        : wallets.find((w) => String(w.id) === focusValue)?.name || 'محفظة';
+
+    const inc = filtered.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+    const exp = filtered.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+
+    const res = await saveRealDailyClosingPdf({
+      date: `${analytics.month}-${focusLabel}`,
+      generatedAt: new Date().toLocaleString('ar-EG'),
+      userName: `${userName} — كشف مخصص (${focusLabel})`,
+      currency,
+      openingBalance: 0,
+      todayIncome: inc,
+      todayExpense: exp,
+      todayNet: inc - exp,
+      closingBalance: inc - exp,
+      todayTransactions: filtered.slice(0, 60),
+      wallets: [],
+      budgetCaps: [],
+    });
+    setExportMsg(res.message);
+    setTimeout(() => setExportMsg(''), 3500);
+  };
 
   // Build last 6 months comparison
   const monthlySeries = useMemo(() => {
@@ -115,6 +189,18 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               <span>تقفيل اليوم PDF + واتساب</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              exportTransactionsToExcel(transactions, wallets as never[], currency, userName);
+              setExportMsg('تم تصدير كشف الحساب بصيغة Excel (عربي UTF-8) بنجاح ✓');
+              setTimeout(() => setExportMsg(''), 3500);
+            }}
+            className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 font-extrabold text-sm flex items-center gap-2 transition"
+          >
+            <FileSpreadsheet className="w-4 h-4" />
+            <span>تصدير Excel</span>
+          </button>
           <button
             type="button"
             onClick={handleShareWhatsApp}
@@ -228,6 +314,110 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               })}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* Pro: Compare Any 2 Months Side-by-Side */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-white">مقارنة أي شهرين جنباً إلى جنب (Pro)</h3>
+            <p className="text-xs text-slate-400">اعرف فين صرفت أكتر وفين وفّرت بين أي شهرين بضغطة واحدة</p>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <select
+              value={monthA}
+              onChange={(e) => setMonthA(e.target.value)}
+              className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-bold outline-none"
+            >
+              {availableMonths.map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+            <span className="text-slate-400 font-bold">مقابل</span>
+            <select
+              value={monthB}
+              onChange={(e) => setMonthB(e.target.value)}
+              className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-white font-bold outline-none"
+            >
+              {Array.from(new Set([...availableMonths, monthB])).sort().reverse().map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          {[
+            { label: 'إجمالي الدخل', a: compareData.a.inc, b: compareData.b.inc, diff: compareData.diffInc, positiveGood: true },
+            { label: 'إجمالي المصروفات', a: compareData.a.exp, b: compareData.b.exp, diff: compareData.diffExp, positiveGood: false },
+            { label: 'صافي الادخار', a: compareData.a.net, b: compareData.b.net, diff: compareData.diffNet, positiveGood: true },
+          ].map((row) => {
+            const isGood = row.positiveGood ? row.diff >= 0 : row.diff <= 0;
+            return (
+              <div key={row.label} className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5">
+                <p className="text-slate-400 font-bold">{row.label}</p>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400">{monthA}:</span>
+                  <span className="font-extrabold text-white">{formatMoney(row.a, currency)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400">{monthB}:</span>
+                  <span className="font-bold text-slate-300">{formatMoney(row.b, currency)}</span>
+                </div>
+                <div className="pt-1.5 border-t border-slate-800 flex items-center justify-between">
+                  <span className="text-slate-400">الفرق:</span>
+                  <span className={`font-extrabold ${isGood ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {row.diff >= 0 ? '+' : ''}{formatMoney(row.diff, currency)}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Pro: Focused Mini-Statement PDF (Single Wallet or Single Category) */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h3 className="text-base font-bold text-white">كشف حساب PDF مخصص لبند واحد أو محفظة واحدة (Pro)</h3>
+          <p className="text-xs text-slate-400 mt-0.5">
+            اختر بند صرف معين أو محفظة واحدة لتصدير كشف حساب PDF مستقل جاهز للمراجعة أو الواتساب
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={focusType}
+            onChange={(e) => {
+              const next = e.target.value as 'category' | 'wallet';
+              setFocusType(next);
+              setFocusValue(next === 'category' ? 'food' : String(wallets[0]?.id || ''));
+            }}
+            className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none"
+          >
+            <option value="category">حسب بند الصرف</option>
+            <option value="wallet">حسب المحفظة</option>
+          </select>
+          <select
+            value={focusValue}
+            onChange={(e) => setFocusValue(e.target.value)}
+            className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white outline-none"
+          >
+            {focusType === 'category'
+              ? EXPENSE_CATEGORIES.map((c) => (
+                  <option key={c.id} value={c.id}>{c.label}</option>
+                ))
+              : wallets.map((w) => (
+                  <option key={w.id} value={String(w.id)}>{w.name}</option>
+                ))}
+          </select>
+          <button
+            type="button"
+            onClick={handleExportFocusedPdf}
+            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold flex items-center gap-1.5 transition"
+          >
+            <FileDown className="w-4 h-4" />
+            <span>تصدير الكشف المخصص PDF</span>
+          </button>
         </div>
       </div>
     </div>

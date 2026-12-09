@@ -1,8 +1,12 @@
-import React, { useState } from 'react';
-import { Lock, Delete, Fingerprint } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Lock, Delete, Fingerprint, ShieldAlert } from 'lucide-react';
 import { hasEnrolledBiometric, verifyBiometric } from '../lib/biometricAuth';
 
 const PIN_LS_KEY = 'aurex_privacy_pin_v1';
+const PIN_FAILS_KEY = 'aurex_pin_fails_v1';
+const PIN_LOCK_UNTIL_KEY = 'aurex_pin_lock_until_v1';
+const MAX_PIN_ATTEMPTS = 5;
+const PIN_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes lockout after 5 wrong attempts
 
 export function getStoredPrivacyPin(): string {
   try {
@@ -31,18 +35,42 @@ interface PinLockScreenProps {
 export const PinLockScreen: React.FC<PinLockScreenProps> = ({ onUnlocked }) => {
   const [digits, setDigits] = useState('');
   const [error, setError] = useState('');
+  const [lockUntil, setLockUntil] = useState<number>(() => Number(localStorage.getItem(PIN_LOCK_UNTIL_KEY) || 0));
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const expected = getStoredPrivacyPin();
   const hasBio = Boolean(hasEnrolledBiometric());
+  const isLockedOut = lockUntil > nowMs;
+  const remainingSec = Math.max(0, Math.ceil((lockUntil - nowMs) / 1000));
+
+  useEffect(() => {
+    if (!isLockedOut) return;
+    const t = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [isLockedOut]);
 
   const handleDigit = (d: string) => {
+    if (isLockedOut) return;
     setError('');
     const next = (digits + d).slice(0, 4);
     setDigits(next);
     if (next.length === 4) {
       if (next === expected) {
+        localStorage.removeItem(PIN_FAILS_KEY);
+        localStorage.removeItem(PIN_LOCK_UNTIL_KEY);
         onUnlocked();
       } else {
-        setError('الرقم السري غير صحيح');
+        const fails = Number(localStorage.getItem(PIN_FAILS_KEY) || 0) + 1;
+        localStorage.setItem(PIN_FAILS_KEY, String(fails));
+        if (fails >= MAX_PIN_ATTEMPTS) {
+          const until = Date.now() + PIN_COOLDOWN_MS;
+          localStorage.setItem(PIN_LOCK_UNTIL_KEY, String(until));
+          localStorage.setItem(PIN_FAILS_KEY, '0');
+          setLockUntil(until);
+          setNowMs(Date.now());
+          setError('تم قفل التطبيق لمدة 5 دقائق بعد 5 محاولات خاطئة للحماية!');
+        } else {
+          setError(`الرقم السري غير صحيح (متبقي ${MAX_PIN_ATTEMPTS - fails} محاولات)`);
+        }
         setTimeout(() => setDigits(''), 350);
       }
     }
@@ -86,7 +114,15 @@ export const PinLockScreen: React.FC<PinLockScreenProps> = ({ onUnlocked }) => {
           ))}
         </div>
 
-        {error && <p className="text-xs font-bold text-rose-400">{error}</p>}
+        {isLockedOut && (
+          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs font-bold text-rose-300 flex items-center justify-center gap-2">
+            <ShieldAlert className="w-4 h-4 shrink-0" />
+            <span>
+              مقفول أمنياً — حاول بعد {Math.floor(remainingSec / 60)}:{String(remainingSec % 60).padStart(2, '0')}
+            </span>
+          </div>
+        )}
+        {error && !isLockedOut && <p className="text-xs font-bold text-rose-400">{error}</p>}
 
         <div className="grid grid-cols-3 gap-3" dir="ltr">
           {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((n) => (

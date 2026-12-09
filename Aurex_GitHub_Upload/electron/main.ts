@@ -1,4 +1,5 @@
 import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron';
+import { execFile } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { AurexDatabase } from './database';
@@ -108,8 +109,10 @@ function registerIpcHandlers() {
   // Auth
   ipcMain.handle('auth:getCurrentUser', () => db.getCurrentUser());
   ipcMain.handle('auth:login', (_e, email: string, password: string) => db.login(email, password));
-  ipcMain.handle('auth:register', (_e, name: string, email: string, password: string, phone?: string) =>
-    db.register(name, email, password, phone || '')
+  ipcMain.handle(
+    'auth:register',
+    (_e, name: string, email: string, password: string, phone?: string, username?: string) =>
+      db.register(name, email, password, phone || '', username || '')
   );
   ipcMain.handle('auth:logout', () => db.logout());
 
@@ -341,6 +344,158 @@ function registerIpcHandlers() {
     fs.copyFileSync(res.filePaths[0], db.getDbPath());
     await db.init();
     return { ok: true, path: res.filePaths[0] };
+  });
+
+  // Real A4 Vector PDF Generation + Copy File to Windows Clipboard + Open WhatsApp
+  ipcMain.handle(
+    'report:exportDailyPdfToWhatsApp',
+    async (_e, params: { html: string; fileName: string; phone?: string; openWhatsApp?: boolean }) => {
+      try {
+        const printWin = new BrowserWindow({
+          show: false,
+          width: 900,
+          height: 1200,
+          webPreferences: { sandbox: true },
+        });
+        await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(params.html)}`);
+        const pdfBuffer = await printWin.webContents.printToPDF({
+          pageSize: 'A4',
+          printBackground: true,
+          margins: { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 },
+        });
+        printWin.destroy();
+
+        const downloadsDir = app.getPath('downloads');
+        const safeName = (params.fileName || 'Aurex-Daily-Closing.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const outPath = path.join(downloadsDir, safeName);
+        fs.writeFileSync(outPath, pdfBuffer);
+
+        // Copy the ACTUAL .pdf file to Windows Clipboard so Ctrl+V in WhatsApp pastes the PDF file directly!
+        await new Promise<void>((resolve) => {
+          execFile(
+            'powershell.exe',
+            ['-NoProfile', '-Command', `Set-Clipboard -Path '${outPath.replace(/'/g, "''")}'`],
+            { timeout: 5000 },
+            () => resolve()
+          );
+        });
+
+        if (params.openWhatsApp) {
+          const waPhone = String(params.phone || '').replace(/\D/g, '');
+          const waUrl = waPhone ? `https://wa.me/${waPhone}` : 'https://web.whatsapp.com';
+          await shell.openExternal(waUrl);
+        } else {
+          shell.showItemInFolder(outPath);
+        }
+
+        return { ok: true, filePath: outPath };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'تعذر إنشاء ملف PDF' };
+      }
+    }
+  );
+
+  // Node.js Main-Process Egyptian Sagha + Global Spot Gold Fetcher (ZERO CORS!)
+  ipcMain.handle('market:fetchGoldSpot', async (_e, apiKey: string) => {
+    const out: {
+      xauUsd?: number;
+      egpPerGram24?: number;
+      sagha?: {
+        gold24Sell: number;
+        gold24Buy: number;
+        gold21Sell: number;
+        gold21Buy: number;
+        gold18Sell: number;
+        gold18Buy: number;
+        xauUsd?: number;
+      };
+      provider?: string;
+    } = {};
+
+    // 1) Primary: Live Egyptian Sagha (iSagha) exact local Buy & Sell prices!
+    try {
+      const rSagha = await fetch('https://market.isagha.com/prices', {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+      });
+      if (rSagha.ok) {
+        const html = await rSagha.text();
+        const parts = html.split('prices-strip__name');
+        const map: Record<string, { buy: number; sell: number }> = {};
+        for (let i = 1; i < parts.length; i++) {
+          const p = parts[i].slice(0, 1800);
+          const nm = p.match(/^[^>]*>([^<]+)</);
+          const buyM = p.match(/price--buy[\s\S]{0,450}price-figure[^>]*>([0-9.,]+)</);
+          const sellM = p.match(/price--sell[\s\S]{0,450}price-figure[^>]*>([0-9.,]+)</);
+          if (nm && (buyM || sellM)) {
+            map[nm[1].trim()] = {
+              buy: buyM ? parseFloat(buyM[1].replace(/,/g, '')) : 0,
+              sell: sellM ? parseFloat(sellM[1].replace(/,/g, '')) : 0,
+            };
+          }
+        }
+        const k21 = map['عيار 21'];
+        const k18 = map['عيار 18'];
+        const oz = map['أوقية الذهب'];
+        if (k21 && k21.sell > 1000) {
+          const gold21Sell = Math.round(k21.sell);
+          const gold21Buy = Math.round(k21.buy || k21.sell * 0.99);
+          const gold24Sell = Math.round((k21.sell * 24) / 21);
+          const gold24Buy = Math.round((gold21Buy * 24) / 21);
+          const gold18Sell = Math.round(k18?.sell || (k21.sell * 18) / 21);
+          const gold18Buy = Math.round(k18?.buy || (gold21Buy * 18) / 21);
+          out.sagha = {
+            gold24Sell,
+            gold24Buy,
+            gold21Sell,
+            gold21Buy,
+            gold18Sell,
+            gold18Buy,
+            xauUsd: oz?.sell || oz?.buy || undefined,
+          };
+          if (oz?.sell || oz?.buy) out.xauUsd = oz.sell || oz.buy;
+          out.egpPerGram24 = gold24Sell;
+          out.provider = 'الصاغة المصرية (iSagha)';
+        }
+      }
+    } catch {
+      // fallback to global spot below
+    }
+
+    // 2) Global Spot USD/oz via goldprice.dev if not already fetched
+    if (!out.xauUsd) {
+      try {
+        const r1 = await fetch('https://api.goldprice.dev/v1/spot/XAU-USD-SPOT', {
+          headers: { 'X-API-Key': apiKey },
+        });
+        if (r1.ok) {
+          const j1 = (await r1.json()) as { price?: string | number };
+          const p1 = parseFloat(String(j1?.price ?? '0'));
+          if (!isNaN(p1) && p1 > 500) {
+            out.xauUsd = p1;
+            if (!out.provider) out.provider = 'goldprice.dev';
+          }
+        }
+      } catch {
+        // fallback below
+      }
+    }
+
+    if (!out.xauUsd) {
+      try {
+        const r2 = await fetch('https://api.gold-api.com/price/XAU');
+        if (r2.ok) {
+          const j2 = (await r2.json()) as { price?: number };
+          if (j2?.price && j2.price > 500) {
+            out.xauUsd = Number(j2.price);
+            if (!out.provider) out.provider = 'gold-api.com';
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    return out;
   });
 
   ipcMain.handle('app:getVersionInfo', () => ({

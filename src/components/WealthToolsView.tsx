@@ -384,8 +384,14 @@ export const WealthToolsView: React.FC<WealthToolsViewProps> = ({
               </div>
               <div className="text-xs text-slate-300">
                 آخر تحديث للأسعار: <strong className="text-amber-300">{rates.updatedAt}</strong>
+                {rates.providerLabel && (
+                  <span className="text-emerald-400 font-bold mr-2">• المصدر: {rates.providerLabel}</span>
+                )}
                 {rates.xauUsd ? (
                   <span className="text-slate-400 mr-2">(أونصة عالمي: ${rates.xauUsd.toLocaleString('en-US')})</span>
+                ) : null}
+                {rates.saghaUsd ? (
+                  <span className="text-amber-300 font-bold mr-2">(دولار الصاغة: {rates.saghaUsd} ج.م)</span>
                 ) : null}
               </div>
             </div>
@@ -414,13 +420,13 @@ export const WealthToolsView: React.FC<WealthToolsViewProps> = ({
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[
-              { label: 'جرام ذهب عيار 24', key: 'gold24Egp' as const, color: 'text-amber-400', delta: rates.deltaGold24 },
-              { label: 'جرام ذهب عيار 21', key: 'gold21Egp' as const, color: 'text-amber-300', delta: rates.deltaGold21 },
-              { label: 'الجنيه الذهب (8ج عيار 21)', key: 'goldPoundEgp' as const, color: 'text-amber-400', delta: rates.deltaGold21 * 8 },
-              { label: 'سعر الدولار الأمريكي ($)', key: 'usdToEgp' as const, color: 'text-emerald-400', delta: rates.deltaUsd },
-              { label: 'سعر الريال السعودي (ر.س)', key: 'sarToEgp' as const, color: 'text-emerald-300', delta: 0 },
-              { label: 'سعر اليورو (€)', key: 'eurToEgp' as const, color: 'text-blue-400', delta: 0 },
-              { label: 'جرام ذهب عيار 18', key: 'gold18Egp' as const, color: 'text-slate-200', delta: 0 },
+              { label: 'جرام ذهب عيار 24', key: 'gold24Egp' as const, buyVal: rates.gold24BuyEgp, color: 'text-amber-400', delta: rates.deltaGold24 },
+              { label: 'جرام ذهب عيار 21', key: 'gold21Egp' as const, buyVal: rates.gold21BuyEgp, color: 'text-amber-300', delta: rates.deltaGold21 },
+              { label: 'الجنيه الذهب (8ج عيار 21)', key: 'goldPoundEgp' as const, buyVal: rates.goldPoundBuyEgp, color: 'text-amber-400', delta: rates.deltaGold21 * 8 },
+              { label: 'جرام ذهب عيار 18', key: 'gold18Egp' as const, buyVal: rates.gold18BuyEgp, color: 'text-slate-200', delta: 0 },
+              { label: 'سعر الدولار الأمريكي ($)', key: 'usdToEgp' as const, buyVal: undefined, color: 'text-emerald-400', delta: rates.deltaUsd },
+              { label: 'سعر الريال السعودي (ر.س)', key: 'sarToEgp' as const, buyVal: undefined, color: 'text-emerald-300', delta: 0 },
+              { label: 'سعر اليورو (€)', key: 'eurToEgp' as const, buyVal: undefined, color: 'text-blue-400', delta: 0 },
             ].map((item) => (
               <div key={item.key} className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
                 <div className="flex items-center justify-between gap-1">
@@ -438,19 +444,14 @@ export const WealthToolsView: React.FC<WealthToolsViewProps> = ({
                 <p className={`text-xl font-extrabold ${item.color}`}>
                   {formatMoney(rates[item.key], 'ج.م')}
                 </p>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={rates[item.key]}
-                  onChange={(e) => {
-                    const v = parseFloat(e.target.value) || 0;
-                    const next = { ...rates, [item.key]: v };
-                    setRates(next);
-                    saveMarketRates(next);
-                  }}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1 text-[11px] text-slate-300 outline-none"
-                  title="يمكنك تعديل السعر يدوياً بسعر الصاغة/البنك الحالي"
-                />
+                {item.buyVal ? (
+                  <p className="text-[11px] text-slate-400 font-bold">
+                    بيع الصاغة: <span className="text-white">{formatMoney(rates[item.key], 'ج.م')}</span> • شراء:{' '}
+                    <span className="text-emerald-300">{formatMoney(item.buyVal, 'ج.م')}</span>
+                  </p>
+                ) : (
+                  <p className="text-[10px] text-slate-500">سعر الصرف الرسمي اللحظي</p>
+                )}
               </div>
             ))}
           </div>

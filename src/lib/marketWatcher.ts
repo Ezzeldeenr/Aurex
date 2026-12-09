@@ -3,15 +3,21 @@ export interface LiveMarketRates {
   sarToEgp: number;
   eurToEgp: number;
   xauUsd?: number;
+  saghaUsd?: number;
   gold24Egp: number;
+  gold24BuyEgp?: number;
   gold21Egp: number;
+  gold21BuyEgp?: number;
   gold18Egp: number;
+  gold18BuyEgp?: number;
   goldPoundEgp: number;
+  goldPoundBuyEgp?: number;
   deltaGold24: number;
   deltaGold21: number;
   deltaUsd: number;
   updatedAt: string;
   source: 'live' | 'cached';
+  providerLabel?: string;
 }
 
 export interface GoldApiQuotaStatus {
@@ -153,6 +159,51 @@ export function saveMarketRates(rates: LiveMarketRates): void {
  * Fetches live USD/SAR/EUR & real Gold Spot price via goldprice.dev (capped strictly at 4,500 calls/month),
  * computes exact EGP prices (24K, 21K, 18K, Gold Pound) and price deltas, and fires notifications.
  */
+function parseIsaghaHtml(html: string): {
+  gold24Sell: number;
+  gold24Buy: number;
+  gold21Sell: number;
+  gold21Buy: number;
+  gold18Sell: number;
+  gold18Buy: number;
+  xauUsd?: number;
+} | null {
+  if (!html || !html.includes('prices-strip__name')) return null;
+  const parts = html.split('prices-strip__name');
+  const map: Record<string, { buy: number; sell: number }> = {};
+  for (let i = 1; i < parts.length; i++) {
+    const p = parts[i].slice(0, 1800);
+    const nm = p.match(/^[^>]*>([^<]+)</);
+    const buyM = p.match(/price--buy[\s\S]{0,450}price-figure[^>]*>([0-9.,]+)</);
+    const sellM = p.match(/price--sell[\s\S]{0,450}price-figure[^>]*>([0-9.,]+)</);
+    if (nm && (buyM || sellM)) {
+      map[nm[1].trim()] = {
+        buy: buyM ? parseFloat(buyM[1].replace(/,/g, '')) : 0,
+        sell: sellM ? parseFloat(sellM[1].replace(/,/g, '')) : 0,
+      };
+    }
+  }
+  const k21 = map['عيار 21'];
+  const k18 = map['عيار 18'];
+  const oz = map['أوقية الذهب'];
+  if (!k21 || !(k21.sell > 1000)) return null;
+  const gold21Sell = Math.round(k21.sell);
+  const gold21Buy = Math.round(k21.buy || k21.sell * 0.99);
+  const gold24Sell = Math.round((k21.sell * 24) / 21);
+  const gold24Buy = Math.round((gold21Buy * 24) / 21);
+  const gold18Sell = Math.round(k18?.sell || (k21.sell * 18) / 21);
+  const gold18Buy = Math.round(k18?.buy || (gold21Buy * 18) / 21);
+  return {
+    gold24Sell,
+    gold24Buy,
+    gold21Sell,
+    gold21Buy,
+    gold18Sell,
+    gold18Buy,
+    xauUsd: oz?.sell || oz?.buy || undefined,
+  };
+}
+
 export async function refreshLiveMarketRates(
   onNotify?: (title: string, body: string) => void,
   force = false
@@ -176,31 +227,130 @@ export async function refreshLiveMarketRates(
     const eurToEgp = +(usdToEgp / eurRate).toFixed(2);
 
     let xauUsd = prev.xauUsd || 0;
+    let directEgpGram24 = 0;
     let goldFetchedLive = false;
+    let providerLabel = prev.providerLabel || 'الصاغة المصرية (iSagha)';
+    let saghaResult: {
+      gold24Sell: number;
+      gold24Buy: number;
+      gold21Sell: number;
+      gold21Buy: number;
+      gold18Sell: number;
+      gold18Buy: number;
+      xauUsd?: number;
+    } | null = null;
+
+    const electronGoldApi = (
+      window as unknown as {
+        aurexAPI?: {
+          fetchGoldSpot?: (key: string) => Promise<{
+            xauUsd?: number;
+            egpPerGram24?: number;
+            sagha?: typeof saghaResult;
+            provider?: string;
+          }>;
+        };
+      }
+    ).aurexAPI?.fetchGoldSpot;
+
+    const androidBridge = (
+      window as unknown as { AurexNativeWidget?: { fetchSaghaHtml?: () => string } }
+    ).AurexNativeWidget;
 
     if (quota.used < MAX_MONTHLY_GOLD_API_CALLS) {
-      try {
-        const gRes = await fetch(GOLD_API_ENDPOINT, {
-          headers: { 'X-API-Key': GOLD_API_KEY },
-        });
-        if (gRes.ok) {
-          recordGoldApiCall();
-          const gJson = await gRes.json();
-          const parsedPrice = parseFloat(String(gJson?.price ?? '0'));
-          if (!isNaN(parsedPrice) && parsedPrice > 500) {
-            xauUsd = parsedPrice;
+      // 1) Windows Electron Main Process -> Direct Live Egyptian Sagha (iSagha) + Global Spot!
+      if (electronGoldApi) {
+        try {
+          const res = await electronGoldApi(GOLD_API_KEY);
+          if (res?.sagha) {
+            saghaResult = res.sagha;
             goldFetchedLive = true;
+            providerLabel = res.provider || 'الصاغة المصرية (iSagha)';
           }
+          if (res?.xauUsd && res.xauUsd > 500) {
+            xauUsd = res.xauUsd;
+            goldFetchedLive = true;
+            recordGoldApiCall();
+          }
+          if (res?.egpPerGram24 && res.egpPerGram24 > 1000) {
+            directEgpGram24 = res.egpPerGram24;
+          }
+        } catch {
+          // fallback below
         }
-      } catch {
-        // offline or network error — keep last known xauUsd
+      }
+
+      // 2) Android Native Bridge -> Direct Live Egyptian Sagha (ZERO CORS!)
+      if (!saghaResult && androidBridge?.fetchSaghaHtml) {
+        try {
+          const html = androidBridge.fetchSaghaHtml();
+          const parsed = parseIsaghaHtml(html);
+          if (parsed) {
+            saghaResult = parsed;
+            if (parsed.xauUsd) xauUsd = parsed.xauUsd;
+            goldFetchedLive = true;
+            providerLabel = 'الصاغة المصرية (iSagha)';
+          }
+        } catch {
+          // fallback below
+        }
+      }
+
+      // 3) iPhone PWA / Web -> CORS-safe iSagha via AllOrigins proxy
+      if (!saghaResult && !electronGoldApi) {
+        try {
+          const rProxy = await fetch(
+            `https://api.allorigins.win/raw?url=${encodeURIComponent('https://market.isagha.com/prices')}`
+          );
+          if (rProxy.ok) {
+            const html = await rProxy.text();
+            const parsed = parseIsaghaHtml(html);
+            if (parsed) {
+              saghaResult = parsed;
+              if (parsed.xauUsd) xauUsd = parsed.xauUsd;
+              goldFetchedLive = true;
+              providerLabel = 'الصاغة المصرية (iSagha)';
+            }
+          }
+        } catch {
+          // fallback below
+        }
+      }
+
+      // 4) Global Spot fallback if iSagha unreachable
+      if (!goldFetchedLive) {
+        try {
+          const rFree = await fetch('https://api.gold-api.com/price/XAU');
+          if (rFree.ok) {
+            const jFree = await rFree.json();
+            const pFree = parseFloat(String(jFree?.price ?? '0'));
+            if (!isNaN(pFree) && pFree > 500) {
+              xauUsd = pFree;
+              goldFetchedLive = true;
+              providerLabel = 'البورصة العالمية';
+            }
+          }
+        } catch {
+          // ignore
+        }
       }
     }
 
-    const gold24Egp = xauUsd > 0 ? Math.round((xauUsd * usdToEgp) / 31.1035) : prev.gold24Egp;
-    const gold21Egp = Math.round((gold24Egp * 21) / 24);
-    const gold18Egp = Math.round((gold24Egp * 18) / 24);
+    const gold24Egp = saghaResult
+      ? saghaResult.gold24Sell
+      : directEgpGram24 > 1000
+      ? directEgpGram24
+      : xauUsd > 0
+      ? Math.round(((xauUsd * usdToEgp) / 31.1035) * 1.034)
+      : prev.gold24Egp;
+    const gold24BuyEgp = saghaResult ? saghaResult.gold24Buy : Math.round(gold24Egp * 0.992);
+    const gold21Egp = saghaResult ? saghaResult.gold21Sell : Math.round((gold24Egp * 21) / 24);
+    const gold21BuyEgp = saghaResult ? saghaResult.gold21Buy : Math.round(gold21Egp * 0.992);
+    const gold18Egp = saghaResult ? saghaResult.gold18Sell : Math.round((gold24Egp * 18) / 24);
+    const gold18BuyEgp = saghaResult ? saghaResult.gold18Buy : Math.round(gold18Egp * 0.992);
     const goldPoundEgp = gold21Egp * 8;
+    const goldPoundBuyEgp = gold21BuyEgp * 8;
+    const saghaUsd = xauUsd > 500 ? +((gold24Egp * 31.1035) / xauUsd).toFixed(2) : undefined;
 
     const deltaGold24 = prev.source === 'live' ? gold24Egp - prev.gold24Egp : 0;
     const deltaGold21 = prev.source === 'live' ? gold21Egp - prev.gold21Egp : 0;
@@ -211,15 +361,21 @@ export async function refreshLiveMarketRates(
       sarToEgp,
       eurToEgp,
       xauUsd: xauUsd > 0 ? +xauUsd.toFixed(2) : undefined,
+      saghaUsd,
       gold24Egp,
+      gold24BuyEgp,
       gold21Egp,
+      gold21BuyEgp,
       gold18Egp,
+      gold18BuyEgp,
       goldPoundEgp,
+      goldPoundBuyEgp,
       deltaGold24,
       deltaGold21,
       deltaUsd,
       updatedAt: new Date().toLocaleString('ar-EG'),
       source: goldFetchedLive || fxData ? 'live' : 'cached',
+      providerLabel,
     };
     saveMarketRates(updated);
 

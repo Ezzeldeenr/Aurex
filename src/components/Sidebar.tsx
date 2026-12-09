@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   ArrowLeftRight,
@@ -28,8 +28,15 @@ import {
   PanelRightOpen,
   Mic,
   ArrowRight,
+  Globe,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { AuthUser } from '../types';
+import { useI18n } from '../lib/i18n';
+import { useAppTheme } from '../lib/theme';
+import { getUserAvatar } from '../lib/avatarHelper';
+import { hapticTap } from '../lib/haptics';
 
 export type TabId =
   | 'dashboard'
@@ -79,6 +86,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [mobileQuickOpen, setMobileQuickOpen] = useState(false);
+  const { lang, t, toggleLang } = useI18n();
+  const { isLight, toggleTheme } = useAppTheme();
+  const [localAvatar, setLocalAvatar] = useState(() => getUserAvatar(currentUser.id));
+
+  useEffect(() => {
+    setLocalAvatar(getUserAvatar(currentUser.id));
+    const onAvatar = () => setLocalAvatar(getUserAvatar(currentUser.id));
+    window.addEventListener('aurex-avatar-changed', onAvatar);
+    return () => window.removeEventListener('aurex-avatar-changed', onAvatar);
+  }, [currentUser.id]);
+
+  const avatarSrc = localAvatar || currentUser.avatar_url || '';
 
   const isSuperAdmin =
     currentUser.role === 'super_admin' || (currentUser.role as string) === 'admin';
@@ -94,37 +113,37 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       id: 'dashboard',
       matchTabs: ['dashboard'],
-      label: 'لوحة التحكم',
+      label: lang === 'en' ? 'Dashboard' : 'لوحة التحكم',
       icon: <LayoutDashboard className="w-4 h-4 shrink-0" />,
     },
     {
       id: 'wallets',
       matchTabs: ['wallets', 'transactions', 'ocr'],
-      label: 'المحافظ والمعاملات',
+      label: lang === 'en' ? 'Wallets & Cashflow' : 'المحافظ والمعاملات',
       icon: <Wallet className="w-4 h-4 shrink-0 text-emerald-400" />,
     },
     {
       id: 'egyptian_hub',
       matchTabs: ['egyptian_hub', 'obligations'],
-      label: 'الكروت والالتزامات',
+      label: lang === 'en' ? 'Cards & Obligations' : 'الكروت والالتزامات',
       icon: <CreditCard className="w-4 h-4 shrink-0 text-amber-400" />,
     },
     {
       id: 'budgets',
       matchTabs: ['budgets'],
-      label: 'الميزانية والأهداف',
+      label: lang === 'en' ? 'Budgets & Goals' : 'الميزانية والأهداف',
       icon: <Target className="w-4 h-4 shrink-0" />,
     },
     {
       id: 'wealth_tools',
       matchTabs: ['wealth_tools', 'investments'],
-      label: 'الاستثمار والذهب والزكاة',
+      label: lang === 'en' ? 'Gold, Wealth & Zakat' : 'الاستثمار والذهب والزكاة',
       icon: <Coins className="w-4 h-4 shrink-0 text-amber-300" />,
     },
     {
       id: 'chat',
       matchTabs: ['chat', 'reports'],
-      label: 'المساعد الذكي والتقارير',
+      label: lang === 'en' ? 'AI Advisor & Reports' : 'المساعد الذكي والتقارير',
       icon: <Bot className="w-4 h-4 shrink-0 text-emerald-400" />,
       badge: 'AI',
     },
@@ -133,7 +152,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {
             id: 'admin' as TabId,
             matchTabs: ['admin', 'sync', 'backup'] as TabId[],
-            label: 'الإدارة والربط والنسخ',
+            label: lang === 'en' ? 'Admin, Sync & Backup' : 'الإدارة والربط والنسخ',
             icon: <Shield className="w-4 h-4 shrink-0 text-amber-400" />,
           },
         ]
@@ -141,14 +160,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {
             id: 'backup' as TabId,
             matchTabs: ['backup'] as TabId[],
-            label: 'النسخ الاحتياطي',
+            label: lang === 'en' ? 'Encrypted Backup' : 'النسخ الاحتياطي',
             icon: <Database className="w-4 h-4 shrink-0" />,
           },
         ]),
     {
       id: 'settings',
       matchTabs: ['settings'],
-      label: 'الإعدادات',
+      label: lang === 'en' ? 'Settings' : 'الإعدادات',
       icon: <Settings className="w-4 h-4 shrink-0" />,
     },
   ];
@@ -286,14 +305,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
 
-          {/* 8 Streamlined Navigation Items */}
+          {/* 8 Streamlined Navigation Items grouped cleanly into 3 sections */}
           <nav className="space-y-1">
-            {desktopItems.map((item) => {
+            {desktopItems.map((item, idx) => {
               const active = item.matchTabs.includes(activeTab);
+              const groupHeading =
+                !collapsed && idx === 0
+                  ? t('nav_group_daily')
+                  : !collapsed && idx === 3
+                  ? t('nav_group_wealth')
+                  : !collapsed && idx === 6
+                  ? t('nav_group_system')
+                  : null;
               return (
+                <React.Fragment key={item.id}>
+                  {groupHeading && (
+                    <p className={`px-3 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider ${idx > 0 ? 'pt-2.5' : ''}`}>
+                      {groupHeading}
+                    </p>
+                  )}
                 <button
-                  key={item.id}
-                  onClick={() => handleSelect(item.id)}
+                  onClick={() => {
+                    hapticTap();
+                    handleSelect(item.id);
+                  }}
                   title={collapsed ? item.label : undefined}
                   className={`w-full flex items-center ${
                     collapsed ? 'justify-center px-2' : 'justify-between px-3'
@@ -313,23 +348,54 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     </span>
                   )}
                 </button>
+                </React.Fragment>
               );
             })}
           </nav>
         </div>
 
-        {/* Footer User & Logout */}
-        <div className="pt-3 border-t border-slate-800/90 mt-3">
+        {/* Footer: Quick Theme + Language Switcher + User Avatar & Logout */}
+        <div className="pt-3 border-t border-slate-800/90 mt-3 space-y-2">
+          {!collapsed && (
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  toggleLang();
+                }}
+                className="py-1.5 px-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-bold text-slate-300 flex items-center justify-center gap-1.5 transition"
+              >
+                <Globe className="w-3.5 h-3.5 text-amber-400" />
+                <span>{t('lang_switch')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  hapticTap();
+                  toggleTheme();
+                }}
+                className="py-1.5 px-2.5 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[11px] font-bold text-slate-300 flex items-center justify-center gap-1.5 transition"
+              >
+                {isLight ? <Moon className="w-3.5 h-3.5 text-indigo-400" /> : <Sun className="w-3.5 h-3.5 text-amber-400" />}
+                <span>{isLight ? t('theme_dark') : t('theme_light')}</span>
+              </button>
+            </div>
+          )}
           {!collapsed ? (
             <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <div className="flex items-center gap-2 min-w-0">
-                  {currentUser.avatar_url && (
+                  {avatarSrc ? (
                     <img
-                      src={currentUser.avatar_url}
+                      src={avatarSrc}
                       alt={currentUser.name}
-                      className="w-7 h-7 rounded-full object-cover border border-amber-500/40 shrink-0"
+                      className="w-8 h-8 rounded-full object-cover border border-amber-500/50 shrink-0"
                     />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-xs font-extrabold text-amber-300 shrink-0">
+                      {(currentUser.name || 'A').slice(0, 1).toUpperCase()}
+                    </div>
                   )}
                   <span className="text-xs font-bold text-slate-200 truncate">{currentUser.name}</span>
                 </div>
@@ -341,14 +407,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div className="flex items-center justify-between text-[11px] text-slate-400">
                 <span className="flex items-center gap-1">
                   <Database className="w-3.5 h-3.5 text-emerald-400" />
-                  {isElectron ? 'SQLite RLS' : 'Offline PWA'}
+                  {isElectron ? 'AES-256 Vault' : 'Encrypted PWA'}
                 </span>
                 <button
                   onClick={onLogout}
                   className="text-rose-400 hover:text-rose-300 font-bold flex items-center gap-1"
                 >
                   <LogOut className="w-3.5 h-3.5" />
-                  <span>خروج</span>
+                  <span>{t('logout')}</span>
                 </button>
               </div>
             </div>

@@ -31,13 +31,15 @@ interface AuthScreenProps {
     name: string,
     email: string,
     password: string,
-    phone: string
+    phone: string,
+    username: string
   ) => Promise<{ ok: boolean; user?: AuthUser; error?: string }>;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess, onRegister }) => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -118,8 +120,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess, onRegist
       await completeLoginFlow(email, password);
     } else {
       setError('');
+      const cleanUsername = username.trim().toLowerCase();
       const cleanEmail = email.trim();
       const cleanPhone = phone.trim();
+      if (cleanUsername.length < 2 || /\s/.test(cleanUsername)) {
+        setError('يرجى إدخال اسم مستخدم صحيح بدون مسافات (حرفين على الأقل، مثال: ahmed99).');
+        return;
+      }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
         setError('يرجى إدخال بريد إلكتروني صحيح (مثال: name@example.com).');
         return;
@@ -130,7 +137,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess, onRegist
       }
       setBusy(true);
       try {
-        const res = await onRegister(name, cleanEmail, password, cleanPhone);
+        const res = await onRegister(name, cleanEmail, password, cleanPhone, cleanUsername);
         if (!res.ok) setError(res.error || 'حدث خطأ أثناء إنشاء الحساب.');
       } finally {
         setBusy(false);
@@ -240,20 +247,38 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLoginSuccess, onRegist
 
         <form onSubmit={handleSubmit} className="space-y-4">
           {mode === 'register' && (
-            <div>
-              <label className="block text-xs text-slate-400 mb-1.5">الاسم الكامل</label>
-              <div className="relative">
-                <User className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="مثال: أحمد محمد"
-                  className="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl pr-10 pl-4 py-3 text-sm text-white outline-none"
-                />
+            <>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1.5">الاسم الكامل</label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-500 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="مثال: أحمد محمد"
+                    className="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl pr-10 pl-4 py-3 text-sm text-white outline-none"
+                  />
+                </div>
               </div>
-            </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1.5">اسم المستخدم (Username - إلزامي)</label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-amber-400/80 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    required
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
+                    placeholder="مثال: ahmed_99"
+                    dir="ltr"
+                    className="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl pr-10 pl-4 py-3 text-sm text-white outline-none"
+                  />
+                </div>
+              </div>
+            </>
           )}
 
           <div>

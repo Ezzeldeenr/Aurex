@@ -5,8 +5,8 @@ const aurexAPI = {
   // Auth
   getCurrentUser: () => ipcRenderer.invoke('auth:getCurrentUser'),
   login: (email: string, password: string) => ipcRenderer.invoke('auth:login', email, password),
-  register: (name: string, email: string, password: string, phone?: string) =>
-    ipcRenderer.invoke('auth:register', name, email, password, phone || ''),
+  register: (name: string, email: string, password: string, phone?: string, username?: string) =>
+    ipcRenderer.invoke('auth:register', name, email, password, phone || '', username || ''),
   logout: () => ipcRenderer.invoke('auth:logout'),
 
   // Admin RBAC + Licensing + Sync Topology
@@ -128,6 +128,9 @@ const aurexAPI = {
   },
   exportDb: () => ipcRenderer.invoke('app:exportDb'),
   exportPdf: () => ipcRenderer.invoke('app:exportPdf'),
+  exportDailyPdfToWhatsApp: (params: { html: string; fileName: string; phone?: string; openWhatsApp?: boolean }) =>
+    ipcRenderer.invoke('report:exportDailyPdfToWhatsApp', params),
+  fetchGoldSpot: (apiKey: string) => ipcRenderer.invoke('market:fetchGoldSpot', apiKey),
 };
 
 contextBridge.exposeInMainWorld('mizanAPI', aurexAPI);

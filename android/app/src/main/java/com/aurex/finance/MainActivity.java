@@ -13,12 +13,17 @@ import android.os.Bundle;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import org.json.JSONObject;
 
@@ -198,16 +203,44 @@ public class MainActivity extends BridgeActivity {
                 }
             });
         }
+
+        /** Direct zero-CORS Egyptian Sagha live HTML fetcher for Android APK */
+        @JavascriptInterface
+        public String fetchSaghaHtml() {
+            try {
+                URL url = new URL("https://market.isagha.com/prices");
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(7000);
+                conn.setReadTimeout(7000);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36");
+                if (conn.getResponseCode() != 200) return "";
+                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+                br.close();
+                return sb.toString();
+            } catch (Exception e) {
+                return "";
+            }
+        }
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        // Bank-Grade Screen Protection: block screenshots, screen recording & hide Recent Apps preview!
+        getWindow().setFlags(
+            WindowManager.LayoutParams.FLAG_SECURE,
+            WindowManager.LayoutParams.FLAG_SECURE
+        );
+
         // Keep WebView strictly BELOW Status Bar / Notch / Camera cutout (NEVER hidden underneath!)
         WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
-        getWindow().setStatusBarColor(Color.parseColor("#020617"));
-        getWindow().setNavigationBarColor(Color.parseColor("#020617"));
+        getWindow().setStatusBarColor(Color.parseColor("#08080A"));
+        getWindow().setNavigationBarColor(Color.parseColor("#08080A"));
         WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (ctrl != null) {
             ctrl.setAppearanceLightStatusBars(false);

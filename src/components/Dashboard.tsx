@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { dataService, parsePairingPayload, resolveMobileServerUrl } from '../lib/dataService';
 import { buildWhatsAppProUrl, getOrCreateDeviceId } from '../lib/license';
+import { loadCachedMarketRates } from '../lib/marketWatcher';
 import {
   ResponsiveContainer,
   PieChart,
@@ -70,7 +71,7 @@ interface DashboardProps {
   onMobileSyncComplete?: () => Promise<void>;
   onAddTransaction: (tx: Omit<Transaction, 'id' | 'user_id' | 'created_at'>) => Promise<void>;
   onTransfer?: (fromId: number, toId: number, amount: number, note?: string) => Promise<void>;
-  onNavigate: (tab: 'transactions' | 'chat' | 'budgets' | 'investments' | 'obligations') => void;
+  onNavigate: (tab: 'transactions' | 'chat' | 'budgets' | 'investments' | 'obligations' | 'wealth_tools') => void;
   onInspect: (payload: DrawerPayload) => void;
   privacyMode: boolean;
   onTogglePrivacy: () => void;
@@ -210,6 +211,59 @@ export const Dashboard: React.FC<DashboardProps> = ({
       }
     }
 
+    // 4. Daily Logging Streak 🔥 & Financial Health Score (0-100)
+    const txDates = new Set(transactions.map((t) => t.date));
+    let dailyStreak = 0;
+    const cursor = new Date();
+    for (let i = 0; i < 60; i++) {
+      const ds = cursor.toISOString().slice(0, 10);
+      if (txDates.has(ds)) {
+        dailyStreak += 1;
+      } else if (i > 0) {
+        break;
+      }
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    const healthScore = Math.min(
+      100,
+      Math.max(
+        25,
+        Math.round(
+          50 +
+            Math.min(25, Math.max(-20, analytics.savingsRate * 0.8)) +
+            (urgentAlerts.length === 0 ? 15 : -urgentAlerts.length * 4) +
+            (totalWalletBal > 0 ? 10 : 0)
+        )
+      )
+    );
+    const liveTicker = loadCachedMarketRates();
+
+    // 5. End-of-Month Survival Guard (Free): activates when liquid pool < 20% of monthly income or < 1500
+    const eomThreshold = Math.max(1500, (monthlySalary || analytics.totalIncome || 0) * 0.2);
+    const eomSurvivalAlert =
+      totalWalletBal > 0 && daysToPayday >= 2 && safePool < eomThreshold
+        ? { daysLeft: daysToPayday, dailyAllowance: safeToSpendToday, safePool }
+        : null;
+
+    // 6. Smart Cashflow Forecast (Pro): projected end-of-month surplus/deficit
+    const daysElapsed = Math.max(1, now.getDate());
+    const avgDailySpend = analytics.totalExpense / daysElapsed;
+    const projectedSpendRemaining = Math.round(avgDailySpend * daysToPayday);
+    const projectedEndBalance = Math.round(totalWalletBal - unpaidObligationsTotal - projectedSpendRemaining);
+
+    // 7. Duplicate & Anomaly Spike Guard (Pro): same-day identical amount+category OR 30%+ spike over category avg
+    const dupMap = new Map<string, number>();
+    let duplicateWarning: { amount: number; description: string; date: string } | null = null;
+    for (const t of transactions) {
+      if (t.type !== 'expense' || !t.date.startsWith(analytics.month)) continue;
+      const k = `${t.date}|${t.category}|${t.amount}`;
+      const count = (dupMap.get(k) || 0) + 1;
+      dupMap.set(k, count);
+      if (count >= 2 && !duplicateWarning) {
+        duplicateWarning = { amount: t.amount, description: t.description || getCategoryMeta(t.category).label, date: t.date };
+      }
+    }
+
     return {
       invTotal,
       invProfit: invTotal - invCost,
@@ -221,6 +275,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
       totalWalletBal,
       momPct,
       spendingLeak,
+      dailyStreak,
+      healthScore,
+      liveTicker,
+      eomSurvivalAlert,
+      projectedEndBalance,
+      avgDailySpend: Math.round(avgDailySpend),
+      duplicateWarning,
     };
   }, [analytics, investments, wallets, obligations, settings.salary_day, transactions]);
 
@@ -281,6 +342,34 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </div>
       </div>
 
+      {/* Zero-Clutter 1-Line Compact Pulse Bar: Live Gold/USD Ticker + Daily Streak + Financial Health */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-slate-900/90 border border-slate-800 text-[11px]">
+        <button
+          type="button"
+          onClick={() => onNavigate('wealth_tools')}
+          className="flex flex-wrap items-center gap-2.5 text-slate-300 hover:text-amber-300 transition font-bold"
+        >
+          <span className="inline-flex items-center gap-1 text-amber-400 font-extrabold">
+            <span>عيار 21:</span>
+            <span>{stats.liveTicker.gold21Egp.toLocaleString('ar-EG')} ج.م</span>
+          </span>
+          <span className="text-slate-600">•</span>
+          <span className="inline-flex items-center gap-1 text-emerald-400 font-extrabold">
+            <span>الدولار:</span>
+            <span>{stats.liveTicker.usdToEgp} ج.م</span>
+          </span>
+        </button>
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-500/15 border border-orange-500/30 text-orange-300 font-extrabold">
+            <Flame className="w-3.5 h-3.5" />
+            <span>{stats.dailyStreak} أيام التزام</span>
+          </span>
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-extrabold">
+            <span>الصحة المالية: {stats.healthScore}/100</span>
+          </span>
+        </div>
+      </div>
+
       {/* 5-Day Pro Expiry Reminder Banner */}
       {proStatus?.active && !proStatus.perpetual && proStatus.daysLeft !== null && proStatus.daysLeft <= 5 && (
         <div className="p-3.5 rounded-2xl bg-gradient-to-l from-amber-500/20 via-amber-500/10 to-slate-900 border border-amber-500/45 flex flex-wrap items-center justify-between gap-3">
@@ -309,6 +398,63 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <MessageCircle className="w-3.5 h-3.5" />
             <span>تجديد الاشتراك الآن</span>
           </a>
+        </div>
+      )}
+
+      {/* End-of-Month Survival Guard (Free) */}
+      {stats.eomSurvivalAlert && (
+        <div className="p-3.5 rounded-2xl bg-slate-900 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <p className="text-slate-200 font-bold">
+              إنذار آخر الشهر: باقي <strong className="text-amber-300">{stats.eomSurvivalAlert.daysLeft} أيام</strong> على المرتب —
+              المتاح لصرفك اليومي <strong className="text-white">{privacyMode ? '••••' : formatMoney(stats.eomSurvivalAlert.dailyAllowance, currency)}</strong> فقط لتفادي أي عجز.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Pro Intelligence Strip: End-of-Month Cashflow Forecast + Duplicate Guard */}
+      {proStatus?.active && (stats.avgDailySpend > 0 || stats.duplicateWarning) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {stats.avgDailySpend > 0 && (
+            <div className="p-3.5 rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-between gap-3 text-xs">
+              <div>
+                <p className="text-[11px] text-slate-400 font-bold">التوقع الذكي لرصيدك آخر الشهر (Pro)</p>
+                <p className="text-sm font-extrabold mt-0.5 text-white">
+                  {stats.projectedEndBalance >= 0 ? 'فائض متوقع: ' : 'عجز متوقع: '}
+                  <span className={stats.projectedEndBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                    {privacyMode
+                      ? '••••'
+                      : `${stats.projectedEndBalance >= 0 ? '+' : ''}${formatMoney(stats.projectedEndBalance, currency)}`}
+                  </span>
+                </p>
+              </div>
+              <span className="text-[11px] text-slate-400 shrink-0">
+                متوسط الصرف: {privacyMode ? '••••' : formatMoney(stats.avgDailySpend, currency)}/يوم
+              </span>
+            </div>
+          )}
+
+          {stats.duplicateWarning && (
+            <div className="p-3.5 rounded-2xl bg-slate-900 border border-rose-500/35 flex items-center justify-between gap-3 text-xs">
+              <div>
+                <p className="text-[11px] text-rose-400 font-extrabold">تنبيه معاملة مكررة محتملة (Pro)</p>
+                <p className="text-slate-200 font-semibold mt-0.5">
+                  «{stats.duplicateWarning.description}» بقيمة{' '}
+                  {privacyMode ? '••••' : formatMoney(stats.duplicateWarning.amount, currency)} تكررت يوم{' '}
+                  {stats.duplicateWarning.date}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('transactions')}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold shrink-0"
+              >
+                مراجعة
+              </button>
+            </div>
+          )}
         </div>
       )}
 

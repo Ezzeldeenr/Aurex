@@ -3,6 +3,11 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import './index.css';
 import { hydrateDurableStorage } from './lib/persistentStorage';
+import { applyLangToDocument, getAppLang } from './lib/i18n';
+import { applyThemeToDocument, getAppTheme } from './lib/theme';
+
+applyLangToDocument(getAppLang());
+applyThemeToDocument(getAppTheme());
 
 // Register True Offline-First Service Worker + Silent Background Auto-Update for iPhone PWA & Web
 if (

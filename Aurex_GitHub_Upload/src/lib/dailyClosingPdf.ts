@@ -147,13 +147,13 @@ export function computeDailyClosingData(params: {
 export function buildDailyClosingWhatsAppText(data: DailyClosingData): string {
   const c = data.currency;
   const walletLines = data.wallets
-    .map((w) => `• ${w.name}: *${formatMoney(w.closingBalance, c)}*`)
+    .map((w) => `- ${w.name}: *${formatMoney(w.closingBalance, c)}*`)
     .join('\n');
 
   const capLines = data.budgetCaps
     .map((b) => {
-      const icon = b.status === 'exceeded' ? '🔴' : b.status === 'warning' ? '🟠' : '🟢';
-      return `${icon} ${b.label}: ${formatMoney(b.spent, c)} / ${formatMoney(b.limit, c)} (${b.percent}%)`;
+      const tag = b.status === 'exceeded' ? '[تجاوز]' : b.status === 'warning' ? '[قريب]' : '[آمن]';
+      return `- ${b.label}: ${formatMoney(b.spent, c)} / ${formatMoney(b.limit, c)} (${b.percent}%) ${tag}`;
     })
     .join('\n');
 
@@ -162,28 +162,28 @@ export function buildDailyClosingWhatsAppText(data: DailyClosingData): string {
     .map((t) => {
       const sign = t.type === 'income' ? '+' : '-';
       const cat = getCategoryMeta(t.category).label;
-      return `${t.type === 'income' ? '⬆️' : '⬇️'} ${sign}${formatMoney(t.amount, c)} — ${t.description || cat}`;
+      return `- ${sign}${formatMoney(t.amount, c)} | ${t.description || cat}`;
     })
     .join('\n');
 
   return [
-    `📊 *تقرير تقفيل اليوم المالي — Aurex*`,
-    `👤 الحساب: *${data.userName}*`,
-    `📅 التاريخ: ${data.date}`,
-    `──────────────────`,
-    `🌅 رصيد أول اليوم: *${formatMoney(data.openingBalance, c)}*`,
-    `💰 إجمالي الوارد اليوم: *+${formatMoney(data.todayIncome, c)}*`,
-    `💸 إجمالي المنصرف اليوم: *-${formatMoney(data.todayExpense, c)}*`,
-    `⚖️ صافي حركة اليوم: *${data.todayNet >= 0 ? '+' : ''}${formatMoney(data.todayNet, c)}*`,
-    `🌙 *رصيد آخر اليوم: ${formatMoney(data.closingBalance, c)}*`,
-    walletLines ? `\n🏦 *أرصدة المحافظ والحسابات:*\n${walletLines}` : '',
-    capLines ? `\n🎯 *الأسقف والميزانيات الشهرية:*\n${capLines}` : '',
+    `*تقرير تقفيل اليوم المالي - Aurex*`,
+    `الحساب: *${data.userName}*`,
+    `التاريخ: ${data.date}`,
+    `------------------`,
+    `رصيد اول اليوم: *${formatMoney(data.openingBalance, c)}*`,
+    `اجمالي الوارد اليوم: *+${formatMoney(data.todayIncome, c)}*`,
+    `اجمالي المنصرف اليوم: *-${formatMoney(data.todayExpense, c)}*`,
+    `صافي حركة اليوم: *${data.todayNet >= 0 ? '+' : ''}${formatMoney(data.todayNet, c)}*`,
+    `*رصيد اخر اليوم: ${formatMoney(data.closingBalance, c)}*`,
+    walletLines ? `\n*ارصدة المحافظ والحسابات:*\n${walletLines}` : '',
+    capLines ? `\n*الاسقف والميزانيات الشهرية:*\n${capLines}` : '',
     txLines
-      ? `\n🧾 *حركات اليوم (${data.todayTransactions.length} حركة):*\n${txLines}${
+      ? `\n*حركات اليوم (${data.todayTransactions.length} حركة):*\n${txLines}${
           data.todayTransactions.length > 12 ? '\n... (باقي الحركات بالتفصيل في ملف PDF)' : ''
         }`
-      : '\n🧾 لا توجد حركات مسجلة اليوم.',
-    `\n📄 تم توليد كشف تقفيل اليوم الاحترافي بصيغة PDF عبر *Aurex Pro*.`,
+      : '\nلا توجد حركات مسجلة اليوم.',
+    `\nتم الاصدار بواسطة *Aurex Pro*.`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -457,24 +457,44 @@ export function buildDailyClosingHtml(data: DailyClosingData): string {
 </html>`;
 }
 
-export function openDailyClosingPdfWindow(data: DailyClosingData): boolean {
+export function printDailyClosingPdf(data: DailyClosingData): boolean {
   const html = buildDailyClosingHtml(data);
-  const w = window.open('', '_blank', 'width=920,height=1020');
-  if (w) {
-    w.document.open();
-    w.document.write(html);
-    w.document.close();
-    setTimeout(() => {
-      try {
-        w.focus();
-        w.print();
-      } catch {
-        // ignore
-      }
-    }, 350);
-    return true;
+  try {
+    // Hidden iframe print: triggers Save-as-PDF / Print dialog WITHOUT leaving or trapping the app!
+    const oldFrame = document.getElementById('aurex-daily-closing-print-frame');
+    if (oldFrame) oldFrame.remove();
+
+    const iframe = document.createElement('iframe');
+    iframe.id = 'aurex-daily-closing-print-frame';
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow?.document;
+    if (doc) {
+      doc.open();
+      doc.write(html);
+      doc.close();
+      setTimeout(() => {
+        try {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+        } catch {
+          // ignore
+        }
+        setTimeout(() => iframe.remove(), 30000);
+      }, 300);
+      return true;
+    }
+  } catch {
+    // fallback below
   }
-  // Fallback for mobile WebView/PWA if popup blocked: download printable HTML/PDF view
+
+  // Fallback: direct file download (never navigates away!)
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -483,6 +503,284 @@ export function openDailyClosingPdfWindow(data: DailyClosingData): boolean {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
   return true;
+}
+
+export function openDailyClosingPdfWindow(data: DailyClosingData): boolean {
+  return printDailyClosingPdf(data);
+}
+
+/**
+ * Builds a genuine, crisp Arabic-RTL .pdf File on Mobile/Web using native Canvas text shaping
+ * wrapped in a standard PDF 1.4 binary container (zero garbled Arabic letters, zero dependencies!).
+ */
+export async function generateMobileDailyClosingPdfFile(data: DailyClosingData): Promise<File> {
+  const W = 1240;
+  const H = 1754; // A4 @ 150dpi
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d')!;
+  const c = data.currency;
+
+  // White luxury paper background
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, W, H);
+
+  // Navy + Gold Header
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(48, 48, W - 96, 155);
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(48, 197, W - 96, 8);
+
+  ctx.direction = 'rtl';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = 'bold 40px Cairo, Tahoma, Arial, sans-serif';
+  ctx.fillText('AUREX • تقرير تقفيل اليوم المالي', W - 82, 112);
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '24px Cairo, Tahoma, Arial, sans-serif';
+  ctx.fillText(`الحساب: ${data.userName}   |   تاريخ التقفيل: ${data.date}`, W - 82, 162);
+
+  // 4 KPI Cards
+  const kpis = [
+    { label: 'رصيد أول اليوم', val: formatMoney(data.openingBalance, c), bg: '#f8fafc', fg: '#0f172a' },
+    { label: 'إجمالي الوارد اليوم', val: `+${formatMoney(data.todayIncome, c)}`, bg: '#ecfdf5', fg: '#059669' },
+    { label: 'إجمالي المنصرف اليوم', val: `-${formatMoney(data.todayExpense, c)}`, bg: '#fff1f2', fg: '#e11d48' },
+    { label: 'رصيد آخر اليوم', val: formatMoney(data.closingBalance, c), bg: '#fffbeb', fg: '#b45309' },
+  ];
+  const cardW = (W - 96 - 48) / 4;
+  kpis.forEach((k, idx) => {
+    const x = W - 48 - (idx + 1) * cardW - idx * 16;
+    const y = 235;
+    ctx.fillStyle = k.bg;
+    ctx.fillRect(x, y, cardW, 115);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x, y, cardW, 115);
+    ctx.fillStyle = '#64748b';
+    ctx.font = 'bold 20px Cairo, Tahoma, Arial, sans-serif';
+    ctx.fillText(k.label, x + cardW - 18, y + 40);
+    ctx.fillStyle = k.fg;
+    ctx.font = 'bold 28px Cairo, Tahoma, Arial, sans-serif';
+    ctx.fillText(k.val, x + cardW - 18, y + 88);
+  });
+
+  let y = 400;
+  const drawSection = (title: string) => {
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(W - 56, y - 24, 8, 30);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = 'bold 26px Cairo, Tahoma, Arial, sans-serif';
+    ctx.fillText(title, W - 74, y);
+    y += 38;
+  };
+
+  // Wallets
+  drawSection('أرصدة المحافظ والحسابات وحركة اليوم');
+  ctx.font = '22px Cairo, Tahoma, Arial, sans-serif';
+  for (const w of data.wallets.slice(0, 7)) {
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(48, y - 28, W - 96, 40);
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText(
+      `${w.name}   |   أول اليوم: ${formatMoney(w.openingBalance, c)}   |   آخر اليوم: ${formatMoney(w.closingBalance, c)}`,
+      W - 68,
+      y
+    );
+    y += 46;
+  }
+
+  // Transactions
+  y += 20;
+  drawSection(`حركات اليوم (${data.todayTransactions.length} حركة)`);
+  if (data.todayTransactions.length === 0) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = '22px Cairo, Tahoma, Arial, sans-serif';
+    ctx.fillText('لا توجد حركات مسجلة اليوم.', W - 68, y);
+    y += 42;
+  } else {
+    for (const t of data.todayTransactions.slice(0, 12)) {
+      const sign = t.type === 'income' ? '+' : '-';
+      const cat = getCategoryMeta(t.category).label;
+      ctx.fillStyle = t.type === 'income' ? '#059669' : '#e11d48';
+      ctx.font = 'bold 22px Cairo, Tahoma, Arial, sans-serif';
+      ctx.fillText(`${sign}${formatMoney(t.amount, c)}  —  ${t.description || cat} (${cat})`, W - 68, y);
+      y += 38;
+    }
+  }
+
+  // Budget Caps
+  y += 20;
+  drawSection('الأسقف والميزانيات الشهرية');
+  if (data.budgetCaps.length === 0) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = '22px Cairo, Tahoma, Arial, sans-serif';
+    ctx.fillText('لم يتم تحديد أسقف ميزانية شهرية بعد.', W - 68, y);
+  } else {
+    for (const b of data.budgetCaps.slice(0, 8)) {
+      ctx.fillStyle = b.status === 'exceeded' ? '#e11d48' : b.status === 'warning' ? '#d97706' : '#059669';
+      ctx.font = 'bold 22px Cairo, Tahoma, Arial, sans-serif';
+      ctx.fillText(
+        `${b.label}: مصروف ${formatMoney(b.spent, c)} من سقف ${formatMoney(b.limit, c)} (${b.percent}%)`,
+        W - 68,
+        y
+      );
+      y += 38;
+    }
+  }
+
+  // Footer
+  ctx.fillStyle = '#64748b';
+  ctx.font = '20px Cairo, Tahoma, Arial, sans-serif';
+  ctx.fillText(`تم إنشاء هذا التقرير عبر نظام Aurex Pro • ${data.generatedAt}`, W - 68, H - 55);
+
+  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.92);
+  const jpegB64 = jpegDataUrl.split(',')[1];
+  const jpegBin = atob(jpegB64);
+  const jpegBytes = new Uint8Array(jpegBin.length);
+  for (let i = 0; i < jpegBin.length; i++) jpegBytes[i] = jpegBin.charCodeAt(i);
+
+  // Wrap JPEG bytes inside a minimal valid PDF 1.4 A4 document (595 x 842 pt)
+  const enc = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  const offsets: number[] = [];
+  let len = 0;
+  const pushStr = (s: string) => {
+    const b = enc.encode(s);
+    chunks.push(b);
+    len += b.length;
+  };
+  const pushBytes = (b: Uint8Array) => {
+    chunks.push(b);
+    len += b.length;
+  };
+
+  pushStr('%PDF-1.4\n');
+  offsets.push(len);
+  pushStr('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
+  offsets.push(len);
+  pushStr('2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n');
+  offsets.push(len);
+  pushStr('3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>\nendobj\n');
+  offsets.push(len);
+  pushStr(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${W} /Height ${H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`);
+  pushBytes(jpegBytes);
+  pushStr('\nendstream\nendobj\n');
+  const contentStream = 'q 595 0 0 842 0 0 cm /Im0 Do Q';
+  offsets.push(len);
+  pushStr(`5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n${contentStream}\nendstream\nendobj\n`);
+
+  const xrefStart = len;
+  pushStr(`xref\n0 6\n0000000000 65535 f \n`);
+  for (const off of offsets) {
+    pushStr(`${String(off).padStart(10, '0')} 00000 n \n`);
+  }
+  pushStr(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefStart}\n%%EOF`);
+
+  const pdfBytes = new Uint8Array(len);
+  let pos = 0;
+  for (const ch of chunks) {
+    pdfBytes.set(ch, pos);
+    pos += ch.length;
+  }
+  return new File([pdfBytes], `Aurex-Daily-Closing-${data.date}.pdf`, { type: 'application/pdf' });
+}
+
+export async function shareDailyClosingPdfToWhatsApp(
+  data: DailyClosingData,
+  overridePhone?: string
+): Promise<{ ok: boolean; message: string }> {
+  const fileName = `Aurex-Daily-Closing-${data.date}.pdf`;
+  const waPhone = normalizeEgyptianWhatsAppPhone(overridePhone || data.userPhone);
+  const electronApi = (
+    window as unknown as {
+      aurexAPI?: {
+        exportDailyPdfToWhatsApp?: (p: {
+          html: string;
+          fileName: string;
+          phone?: string;
+          openWhatsApp?: boolean;
+        }) => Promise<{ ok: boolean; filePath?: string; error?: string }>;
+      };
+    }
+  ).aurexAPI;
+
+  // 1) Windows Electron: generate REAL A4 vector PDF -> copy file to Clipboard -> open WhatsApp!
+  if (electronApi?.exportDailyPdfToWhatsApp) {
+    const res = await electronApi.exportDailyPdfToWhatsApp({
+      html: buildDailyClosingHtml(data),
+      fileName,
+      phone: waPhone,
+      openWhatsApp: true,
+    });
+    if (res.ok) {
+      return {
+        ok: true,
+        message: 'تم حفظ ملف الـ PDF ونسخه في الحافظة! اضغط Ctrl + V في واتساب لإرسال الملف فوراً ✓',
+      };
+    }
+  }
+
+  // 2) Mobile (Android / iPhone): generate REAL .pdf File and share directly via Native Share Sheet (WhatsApp!)
+  try {
+    const pdfFile = await generateMobileDailyClosingPdfFile(data);
+    if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+      await navigator.share({
+        title: `تقرير تقفيل اليوم - ${data.date}`,
+        text: `تقرير تقفيل اليوم المالي - Aurex (${data.date})`,
+        files: [pdfFile],
+      });
+      return { ok: true, message: 'تمت مشاركة ملف الـ PDF بنجاح ✓' };
+    }
+    // Fallback: download the real .pdf file directly + open clean WhatsApp summary
+    const url = URL.createObjectURL(pdfFile);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    openDailyClosingWhatsApp(data, overridePhone);
+    return { ok: true, message: 'تم تحميل ملف الـ PDF وفتح واتساب لإرفاقه ✓' };
+  } catch {
+    openDailyClosingWhatsApp(data, overridePhone);
+    return { ok: true, message: 'تم فتح واتساب بملخص التقرير ✓' };
+  }
+}
+
+export async function saveRealDailyClosingPdf(data: DailyClosingData): Promise<{ ok: boolean; message: string }> {
+  const fileName = `Aurex-Daily-Closing-${data.date}.pdf`;
+  const electronApi = (
+    window as unknown as {
+      aurexAPI?: {
+        exportDailyPdfToWhatsApp?: (p: {
+          html: string;
+          fileName: string;
+          openWhatsApp?: boolean;
+        }) => Promise<{ ok: boolean; filePath?: string; error?: string }>;
+      };
+    }
+  ).aurexAPI;
+
+  if (electronApi?.exportDailyPdfToWhatsApp) {
+    const res = await electronApi.exportDailyPdfToWhatsApp({
+      html: buildDailyClosingHtml(data),
+      fileName,
+      openWhatsApp: false,
+    });
+    if (res.ok) {
+      return { ok: true, message: `تم حفظ ملف PDF الحقيقي في Downloads ونسخه في الحافظة ✓` };
+    }
+  }
+
+  const pdfFile = await generateMobileDailyClosingPdfFile(data);
+  const url = URL.createObjectURL(pdfFile);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return { ok: true, message: 'تم تحميل ملف PDF الحقيقي بنجاح ✓' };
 }
 
 export function openDailyClosingWhatsApp(data: DailyClosingData, overridePhone?: string): void {

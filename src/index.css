@@ -8,34 +8,160 @@
     overflow-x: hidden;
     max-width: 100vw;
     -webkit-tap-highlight-color: transparent;
+    font-variant-numeric: tabular-nums;
   }
 
+  /* Bespoke Private-Banking Obsidian Matte Theme with Subtle Translucent Gold Hairlines */
   body {
     font-family: 'Cairo', 'Segoe UI', Tahoma, sans-serif;
-    direction: rtl;
-    background-color: #020617;
+    background-color: #08080a;
+    color: #f4f4f6;
     background-image:
-      radial-gradient(at 100% 0%, rgba(16, 185, 129, 0.08) 0px, transparent 45%),
-      radial-gradient(at 0% 100%, rgba(245, 158, 11, 0.06) 0px, transparent 45%);
+      linear-gradient(135deg, rgba(212, 175, 55, 0.032) 1px, transparent 1px),
+      linear-gradient(225deg, rgba(212, 175, 55, 0.022) 1px, transparent 1px),
+      radial-gradient(ellipse at 50% 0%, rgba(212, 175, 55, 0.045) 0%, transparent 58%);
+    background-size: 96px 96px, 96px 96px, 100% 100%;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  /* Replace generic Tailwind blue-slate surfaces with true Private-Banking Obsidian Carbon & Matte Gold Hairlines */
+  html:not(.theme-light) .bg-slate-950,
+  html:not(.theme-light) .bg-slate-950\/90,
+  html:not(.theme-light) .bg-slate-950\/85,
+  html:not(.theme-light) .bg-slate-950\/80,
+  html:not(.theme-light) .bg-slate-950\/70,
+  html:not(.theme-light) .bg-slate-950\/60 {
+    background-color: #0b0b0e !important;
+  }
+
+  html:not(.theme-light) .bg-slate-900,
+  html:not(.theme-light) .bg-slate-900\/95,
+  html:not(.theme-light) .bg-slate-900\/90,
+  html:not(.theme-light) .bg-slate-900\/80 {
+    background-color: #111115 !important;
+    box-shadow: inset 0 1px 0 0 rgba(212, 175, 55, 0.09);
+  }
+
+  html:not(.theme-light) .bg-slate-800,
+  html:not(.theme-light) .bg-slate-800\/80 {
+    background-color: #19191f !important;
+  }
+
+  html:not(.theme-light) .border-slate-800,
+  html:not(.theme-light) .border-slate-800\/90,
+  html:not(.theme-light) .border-slate-800\/80 {
+    border-color: rgba(212, 175, 55, 0.13) !important;
+  }
+
+  html:not(.theme-light) .border-slate-700 {
+    border-color: rgba(212, 175, 55, 0.22) !important;
+  }
+
+  html:not(.theme-light) .border-amber-500\/35,
+  html:not(.theme-light) .border-amber-500\/40,
+  html:not(.theme-light) .border-amber-500\/45,
+  html:not(.theme-light) .border-amber-500\/50 {
+    border-color: rgba(212, 175, 55, 0.34) !important;
+  }
+
+  /* Calm Matte Champagne Gold instead of neon yellow-amber */
+  html:not(.theme-light) .text-amber-400,
+  html:not(.theme-light) .text-amber-300 {
+    color: #d8b559 !important;
+  }
+
+  html:not(.theme-light) .bg-amber-500 {
+    background-color: #c9a23f !important;
+  }
+
+  html:not(.theme-light) .bg-amber-500:hover {
+    background-color: #d8b559 !important;
+  }
+
+  /* Tame loud AI-looking gradients into quiet matte obsidian-gold surfaces */
+  html:not(.theme-light) [class*="from-amber-950"],
+  html:not(.theme-light) [class*="from-emerald-950"] {
+    background-image: linear-gradient(180deg, rgba(212, 175, 55, 0.06) 0%, #111115 100%) !important;
+  }
+
+  html:not(.theme-light) .text-slate-400 {
+    color: #9696a2 !important;
+  }
+
+  html:not(.theme-light) .text-slate-300 {
+    color: #d2d2dc !important;
+  }
+
+  /* Luxury Swiss Banking Light Mode */
+  html.theme-light body {
+    background-color: #f5f6f8 !important;
+    background-image:
+      linear-gradient(135deg, rgba(180, 140, 40, 0.04) 1px, transparent 1px),
+      linear-gradient(225deg, rgba(180, 140, 40, 0.03) 1px, transparent 1px) !important;
+    background-size: 96px 96px, 96px 96px !important;
+    color: #0f172a !important;
+  }
+  html.theme-light .bg-slate-950,
+  html.theme-light .bg-slate-950\/90,
+  html.theme-light .bg-slate-950\/80,
+  html.theme-light .bg-slate-950\/70 {
+    background-color: #ffffff !important;
+  }
+  html.theme-light .bg-slate-900,
+  html.theme-light .bg-slate-900\/95,
+  html.theme-light .bg-slate-900\/90,
+  html.theme-light .bg-slate-900\/80 {
+    background-color: #fbfbfc !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+  html.theme-light .bg-slate-800,
+  html.theme-light .bg-slate-800\/80 {
+    background-color: #e9ecf1 !important;
+  }
+  html.theme-light .border-slate-800,
+  html.theme-light .border-slate-800\/90,
+  html.theme-light .border-slate-700 {
+    border-color: rgba(180, 140, 40, 0.22) !important;
+  }
+  html.theme-light .text-white,
+  html.theme-light .text-slate-100,
+  html.theme-light .text-slate-200 {
+    color: #0f172a !important;
+  }
+  html.theme-light .text-slate-300,
+  html.theme-light .text-slate-400 {
+    color: #475569 !important;
+  }
+  html.theme-light .text-amber-300,
+  html.theme-light .text-amber-400 {
+    color: #9a741c !important;
+  }
+  html.theme-light .text-emerald-300,
+  html.theme-light .text-emerald-400 {
+    color: #047857 !important;
+  }
+  html.theme-light .text-rose-300,
+  html.theme-light .text-rose-400 {
+    color: #be123c !important;
   }
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: #08080a;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #334155;
+  background: rgba(212, 175, 55, 0.28);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: rgba(212, 175, 55, 0.48);
 }
 
 .safe-top {
@@ -80,6 +206,6 @@
     display: none !important;
   }
   body {
-    background: #020617 !important;
+    background: #ffffff !important;
   }
 }

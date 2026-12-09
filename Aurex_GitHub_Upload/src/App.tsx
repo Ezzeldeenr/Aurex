@@ -10,11 +10,12 @@ import { ProGate } from './components/ProGate';
 import { PullToRefresh } from './components/PullToRefresh';
 import { PinLockScreen, getStoredPrivacyPin } from './components/PinLockScreen';
 import { getProStatus } from './lib/license';
-import {
-  computeDailyClosingData,
-  openDailyClosingPdfWindow,
-  openDailyClosingWhatsApp,
-} from './lib/dailyClosingPdf';
+import { computeDailyClosingData, DailyClosingData } from './lib/dailyClosingPdf';
+import { DailyClosingModal } from './components/DailyClosingModal';
+import { WelcomeOnboardingModal } from './components/WelcomeOnboardingModal';
+import { ToastItem, ToastUndo } from './components/ToastUndo';
+import { hapticSuccess, hapticTap } from './lib/haptics';
+import { toggleAppLang } from './lib/i18n';
 import { mirrorKeyToVault } from './lib/persistentStorage';
 
 // Lazy-loaded secondary screens -> 4x-5x faster startup on iPhone & Android!
@@ -71,6 +72,12 @@ export default function App() {
     downloadUrl?: string;
   } | null>(null);
   const [drawerPayload, setDrawerPayload] = useState<DrawerPayload | null>(null);
+  const [dailyClosingData, setDailyClosingData] = useState<DailyClosingData | null>(null);
+  const [showWelcome, setShowWelcome] = useState(
+    () => localStorage.getItem('aurex_welcome_v29_done') !== '1'
+  );
+  const [toast, setToast] = useState<ToastItem | null>(null);
+  const [fabOpen, setFabOpen] = useState(false);
   const [showFirstRunWizard, setShowFirstRunWizard] = useState(
     () => localStorage.getItem('aurex_first_run_done') !== '1'
   );
@@ -119,6 +126,10 @@ export default function App() {
   }, []);
 
   const handleGoBack = useCallback(() => {
+    if (dailyClosingData) {
+      setDailyClosingData(null);
+      return true;
+    }
     if (drawerPayload) {
       setDrawerPayload(null);
       return true;
@@ -138,7 +149,7 @@ export default function App() {
       return true;
     }
     return false;
-  }, [drawerPayload, searchOpen, tabHistory, activeTab]);
+  }, [dailyClosingData, drawerPayload, searchOpen, tabHistory, activeTab]);
 
   // Wire Android Hardware Back Button -> closes Drawers/Search first, then goes back cleanly!
   useEffect(() => {
@@ -417,8 +428,14 @@ export default function App() {
     await loadAllUserData();
   };
 
-  const handleRegister = async (name: string, email: string, password: string, phone: string) => {
-    const res = await dataService.register(name, email, password, phone);
+  const handleRegister = async (
+    name: string,
+    email: string,
+    password: string,
+    phone: string,
+    username: string
+  ) => {
+    const res = await dataService.register(name, email, password, phone, username);
     if (res.ok && res.user) {
       setCurrentUser(res.user);
       setActiveTab('dashboard');
@@ -619,11 +636,97 @@ export default function App() {
     sendSystemNotification,
   ]);
 
+  // Auto-Lock Vault after 5 min idle or when mobile app goes to background (if PIN is enabled)
+  useEffect(() => {
+    if (!currentUser || !getStoredPrivacyPin()) return;
+    let idleTimer: number;
+    const resetIdle = () => {
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        if (getStoredPrivacyPin()) setPinLocked(true);
+      }, 5 * 60 * 1000);
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden' && getStoredPrivacyPin()) {
+        setPinLocked(true);
+      }
+    };
+    resetIdle();
+    window.addEventListener('pointerdown', resetIdle, { passive: true });
+    window.addEventListener('keydown', resetIdle);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearTimeout(idleTimer);
+      window.removeEventListener('pointerdown', resetIdle);
+      window.removeEventListener('keydown', resetIdle);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [currentUser]);
+
+  // Windows/Desktop Banking Keyboard Shortcuts (Alt+P Privacy, Alt+D Daily Closing, Alt+L Language)
+  useEffect(() => {
+    if (!currentUser) return;
+    const onShortcut = (e: KeyboardEvent) => {
+      if (!e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'p') {
+        e.preventDefault();
+        togglePrivacyMode();
+      } else if (key === 'l') {
+        e.preventDefault();
+        toggleAppLang();
+      } else if (key === 'd') {
+        e.preventDefault();
+        const closingData = computeDailyClosingData({
+          transactions,
+          wallets,
+          budgets,
+          currency: settings.currency,
+          userName: settings.user_name || currentUser.name,
+          userPhone: settings.user_phone || currentUser.phone || '',
+        });
+        setDailyClosingData(closingData);
+      }
+    };
+    window.addEventListener('keydown', onShortcut);
+    return () => window.removeEventListener('keydown', onShortcut);
+  }, [currentUser, transactions, wallets, budgets, settings]);
+
+  const showToast = useCallback((message: string, onUndo?: () => void) => {
+    const id = Date.now();
+    setToast({ id, message, onUndo });
+    window.setTimeout(() => {
+      setToast((cur) => (cur?.id === id ? null : cur));
+    }, 5200);
+  }, []);
+
   const handleAddTransaction = async (tx: Omit<Transaction, 'id' | 'user_id' | 'created_at'>) => {
+    // Optimistic UI (0ms instant visual response!) + Haptic Feedback + 5s Undo Toast
+    hapticSuccess();
+    const tempId = -Date.now();
+    const optimisticTx: Transaction = {
+      ...tx,
+      id: tempId,
+      user_id: currentUser?.id || 1,
+      created_at: new Date().toISOString(),
+    };
+    setTransactions((prev) => [optimisticTx, ...prev]);
+
     await dataService.addTransaction(tx);
     const [txs, wls] = await Promise.all([dataService.getTransactions(), dataService.getWallets()]);
     setTransactions(txs);
     setWallets(wls);
+
+    const created = txs[0];
+    showToast(
+      `تم تسجيل ${tx.amount.toLocaleString('ar-EG')} ${settings.currency} بنجاح ✓`,
+      created
+        ? async () => {
+            await handleDeleteTransaction(created.id);
+            showToast('تم التراجع وحذف المعاملة ✓');
+          }
+        : undefined
+    );
   };
 
   const handleDeleteTransaction = async (id: number) => {
@@ -874,8 +977,7 @@ export default function App() {
       userName: settings.user_name || currentUser.name,
       userPhone,
     });
-    openDailyClosingPdfWindow(closingData);
-    openDailyClosingWhatsApp(closingData, userPhone);
+    setDailyClosingData(closingData);
   };
 
   const renderProGate = (title: string, desc: string) => (
@@ -1301,6 +1403,7 @@ export default function App() {
             (proStatus.active ? (
               <ReportsView
                 transactions={transactions}
+                wallets={wallets}
                 investments={investments}
                 analytics={analytics}
                 currency={settings.currency}
@@ -1340,6 +1443,80 @@ export default function App() {
         </div>
         </PullToRefresh>
       </main>
+
+      <DailyClosingModal
+        data={dailyClosingData}
+        userPhone={userPhone}
+        onClose={() => setDailyClosingData(null)}
+      />
+
+      <WelcomeOnboardingModal
+        isOpen={showWelcome}
+        userName={settings.user_name || currentUser.name}
+        onFinish={() => {
+          localStorage.setItem('aurex_welcome_v29_done', '1');
+          mirrorKeyToVault('aurex_welcome_v29_done', '1').catch(() => undefined);
+          setShowWelcome(false);
+        }}
+      />
+
+      <ToastUndo toast={toast} onDismiss={() => setToast(null)} />
+
+      {/* Mobile Zero-Clutter Floating Quick Action Button (FAB) */}
+      <div className="lg:hidden fixed bottom-20 left-4 z-40 flex flex-col items-start gap-2">
+        {fabOpen && (
+          <div className="flex flex-col gap-1.5 bg-slate-900/95 backdrop-blur-md border border-amber-500/35 rounded-2xl p-2 shadow-2xl">
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setFabOpen(false);
+                navigateToTab('transactions');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-xs font-extrabold text-amber-300 text-right whitespace-nowrap"
+            >
+              + مصروف سريع
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setFabOpen(false);
+                navigateToTab('wallets');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-xs font-extrabold text-emerald-300 text-right whitespace-nowrap"
+            >
+              ⇄ محافظ وتحويل
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                hapticTap();
+                setFabOpen(false);
+                if (proStatus.active) {
+                  handleTriggerDailyClosing();
+                } else {
+                  navigateToTab('reports');
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-xs font-extrabold text-white text-right whitespace-nowrap"
+            >
+              📄 تقفيل اليوم PDF
+            </button>
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            hapticTap();
+            setFabOpen((v) => !v);
+          }}
+          aria-label="إجراء سريع"
+          className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-400 text-slate-950 font-extrabold text-2xl shadow-xl shadow-amber-500/30 flex items-center justify-center active:scale-95 transition"
+        >
+          {fabOpen ? '×' : '+'}
+        </button>
+      </div>
 
       <FirstRunWizardModal
         isOpen={showFirstRunWizard}

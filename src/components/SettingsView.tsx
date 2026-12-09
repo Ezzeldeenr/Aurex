@@ -15,7 +15,15 @@ import {
   FileDown,
   Copy,
   Gift,
+  Camera,
+  Globe,
+  Sun,
+  Moon,
+  Trash2,
 } from 'lucide-react';
+import { compressAvatarFile, getUserAvatar, saveUserAvatar } from '../lib/avatarHelper';
+import { useI18n } from '../lib/i18n';
+import { useAppTheme } from '../lib/theme';
 import { AiProvider, AuthUser, UserSettings } from '../types';
 import { dataService } from '../lib/dataService';
 import {
@@ -65,6 +73,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [pinEnabled, setPinEnabled] = useState(() => Boolean(getStoredPrivacyPin()));
   const [pinDraft, setPinDraft] = useState('');
   const [pinMsg, setPinMsg] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState(() => getUserAvatar(currentUser.id) || currentUser.avatar_url || '');
+  const { lang, toggleLang } = useI18n();
+  const { isLight, toggleTheme } = useAppTheme();
   const deviceId = getOrCreateDeviceId();
   const trialUsed = hasUsedProTrial(deviceId);
   const activeTierObj = PRO_PLANS.find((p) => p.id === selectedTier) || PRO_PLANS[0];
@@ -99,7 +110,83 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         onSubmit={handleSave}
         className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5"
       >
-        <h3 className="text-base font-bold text-white">الملف الشخصي والعملة</h3>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h3 className="text-base font-bold text-white">الملف الشخصي واللغة والمظهر</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={toggleLang}
+              className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-xs font-extrabold text-amber-300 flex items-center gap-1.5 transition"
+            >
+              <Globe className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'التبديل للإنجليزية (English)' : 'التبديل للعربية (العربية)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-700 text-xs font-extrabold text-slate-200 flex items-center gap-1.5 transition"
+            >
+              {isLight ? <Moon className="w-4 h-4 text-indigo-400" /> : <Sun className="w-4 h-4 text-amber-400" />}
+              <span>{isLight ? 'الوضع الليلي الفاخر' : 'الوضع النهاري النظيف'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* User Profile Avatar Upload */}
+        <div className="flex flex-wrap items-center gap-4 p-4 rounded-2xl bg-slate-950/70 border border-slate-800">
+          {avatarUrl ? (
+            <img
+              src={avatarUrl}
+              alt={form.user_name}
+              className="w-16 h-16 rounded-2xl object-cover border-2 border-amber-500/60 shadow-lg"
+            />
+          ) : (
+            <div className="w-16 h-16 rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-2xl font-extrabold text-amber-400">
+              {(form.user_name || 'A').slice(0, 1).toUpperCase()}
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <p className="text-xs font-extrabold text-white">الصورة الشخصية للحساب</p>
+            <p className="text-[11px] text-slate-400">تُضغط تلقائياً بحجم خفيف وتظهر في القائمة الجانبية والملف الشخصي.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="cursor-pointer px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1.5 transition">
+                <Camera className="w-3.5 h-3.5" />
+                <span>إرفاق / تغيير الصورة</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const compressed = await compressAvatarFile(file);
+                      saveUserAvatar(currentUser.id, compressed);
+                      setAvatarUrl(compressed);
+                      setSavedMsg('تم حفظ الصورة الشخصية بنجاح ✓');
+                      setTimeout(() => setSavedMsg(''), 2500);
+                    } catch {
+                      setSavedMsg('تعذر قراءة ملف الصورة.');
+                    }
+                  }}
+                />
+              </label>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveUserAvatar(currentUser.id, '');
+                    setAvatarUrl('');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-bold inline-flex items-center gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>حذف</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs text-slate-400 mb-1.5">الاسم</label>

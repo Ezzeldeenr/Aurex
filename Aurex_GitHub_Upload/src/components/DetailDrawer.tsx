@@ -22,6 +22,7 @@ import {
   getCategoryMeta,
 } from '../types';
 import { CategoryConsumption, ConsumptionAlert, ConsumptionAnalytics } from '../lib/alertsEngine';
+import { generateAndShareReceiptCard } from '../lib/receiptCard';
 
 export type DrawerPayload =
   | { kind: 'kpi'; metric: 'net' | 'income' | 'expense' }
@@ -364,7 +365,14 @@ export const DetailDrawer: React.FC<DetailDrawerProps> = ({
           )}
         </div>
 
-        <div className="flex gap-2.5 pt-2">
+        <div className="flex flex-wrap gap-2.5 pt-2">
+          <button
+            type="button"
+            onClick={() => generateAndShareReceiptCard({ tx, currency })}
+            className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition"
+          >
+            إصدار إيصال رقمي للواتساب (صورة PNG)
+          </button>
           {tx.type === 'expense' && (
             <button
               onClick={() => onSelectPayload({ kind: 'category', categoryId: tx.category })}
