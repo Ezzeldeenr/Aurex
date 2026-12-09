@@ -26,6 +26,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
+  const [visibleCount, setVisibleCount] = useState(50);
   const [showForm, setShowForm] = useState(false);
 
   const [type, setType] = useState<TransactionType>('expense');
@@ -247,7 +248,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   </td>
                 </tr>
               ) : (
-                filtered.map((tx) => {
+                filtered.slice(0, visibleCount).map((tx) => {
                   const meta = getCategoryMeta(tx.category);
                   return (
                     <tr
@@ -296,6 +297,17 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
             </tbody>
           </table>
         </div>
+        {filtered.length > visibleCount && (
+          <div className="p-3.5 border-t border-slate-800 text-center">
+            <button
+              type="button"
+              onClick={() => setVisibleCount((c) => c + 50)}
+              className="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-extrabold text-amber-300 transition"
+            >
+              عرض 50 حركة إضافية (معروض {visibleCount} من {filtered.length})
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

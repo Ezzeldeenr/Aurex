@@ -401,18 +401,18 @@ export async function refreshLiveMarketRates(
         );
       }
 
-      // 3) Up / Down Price Swing Alerts!
-      if (Math.abs(deltaGold21) >= 15) {
+      // 3) Up / Down Price Swing Alerts! (Any meaningful change >= 5 EGP gold or >= 0.05 EGP USD)
+      if (Math.abs(deltaGold21) >= 5) {
         const up = deltaGold21 > 0;
         onNotify(
-          up ? `📈 ارتفاع سعر الذهب عيار 21 (+${deltaGold21} ج.م)` : `📉 انخفاض سعر الذهب عيار 21 (${deltaGold21} ج.م)`,
-          `السعر الفعلي الآن: عيار 21 = ${gold21Egp} ج.م • عيار 24 = ${gold24Egp} ج.م`
+          up ? `ارتفاع سعر الذهب عيار 21 (+${deltaGold21} ج.م)` : `انخفاض سعر الذهب عيار 21 (${deltaGold21} ج.م)`,
+          `الصاغة الآن: عيار 21 = ${gold21Egp} ج.م • عيار 24 = ${gold24Egp} ج.م`
         );
       }
-      if (Math.abs(deltaUsd) >= 0.15) {
+      if (Math.abs(deltaUsd) >= 0.05) {
         const up = deltaUsd > 0;
         onNotify(
-          up ? `📈 ارتفاع سعر الدولار (+${deltaUsd} ج.م)` : `📉 انخفاض سعر الدولار (${deltaUsd} ج.م)`,
+          up ? `ارتفاع سعر الدولار (+${deltaUsd} ج.م)` : `انخفاض سعر الدولار (${deltaUsd} ج.م)`,
           `سعر الدولار الآن: ${usdToEgp} ج.م`
         );
       }

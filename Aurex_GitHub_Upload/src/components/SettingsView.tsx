@@ -266,6 +266,55 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <span>إصدار تقفيل اليوم PDF + واتساب الآن</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={async () => {
+                const bridge = (
+                  window as unknown as {
+                    AurexNativeWidget?: { showInstantNotification?: (id: number, t: string, b: string) => void };
+                  }
+                ).AurexNativeWidget;
+                if (bridge?.showInstantNotification) {
+                  bridge.showInstantNotification(
+                    99901,
+                    'إشعارات Aurex مفعّلة بنجاح',
+                    'ستصلك تنبيهات أسعار الذهب والدولار والأقساط وتقفيل اليوم فوراً.'
+                  );
+                  setSavedMsg('تم إرسال إشعار تجريبي على الأندرويد بنجاح ✓');
+                  return;
+                }
+                if ('Notification' in window) {
+                  const perm = await Notification.requestPermission();
+                  if (perm === 'granted') {
+                    if ('serviceWorker' in navigator) {
+                      const reg = await navigator.serviceWorker.ready.catch(() => null);
+                      if (reg) {
+                        reg.showNotification('إشعارات Aurex مفعّلة بنجاح', {
+                          body: 'ستصلك تنبيهات أسعار الذهب والدولار والأقساط فور تغيرها.',
+                          icon: './aurex-logo.png',
+                        });
+                      } else {
+                        new Notification('إشعارات Aurex مفعّلة بنجاح', {
+                          body: 'ستصلك تنبيهات أسعار الذهب والدولار والأقساط فور تغيرها.',
+                        });
+                      }
+                    } else {
+                      new Notification('إشعارات Aurex مفعّلة بنجاح', {
+                        body: 'ستصلك تنبيهات أسعار الذهب والدولار والأقساط فور تغيرها.',
+                      });
+                    }
+                    setSavedMsg('تم تفعيل الإشعارات وإرسال إشعار تجريبي ✓');
+                  } else {
+                    setSavedMsg('يرجى السماح بالإشعارات من إعدادات الجهاز (وعلى الآيفون ثبته على الشاشة الرئيسية أولاً).');
+                  }
+                } else {
+                  setSavedMsg('المتصفح الحالي لا يدعم إشعارات الويب — على الآيفون أضفه للشاشة الرئيسية (Add to Home Screen).');
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-extrabold transition"
+            >
+              تفعيل واختبار الإشعارات الفورية
+            </button>
           </div>
         </div>
 

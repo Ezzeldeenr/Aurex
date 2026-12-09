@@ -112,10 +112,13 @@ export function computeHardwareFingerprint(): string {
 }
 
 const DB_ENC_MAGIC = Buffer.from('AUREX_ENC_V1');
+let cachedDbVaultKey: Buffer | null = null;
 
 function deriveDbVaultKey(): Buffer {
+  if (cachedDbVaultKey) return cachedDbVaultKey;
   const hw = computeHardwareFingerprint();
-  return crypto.scryptSync(`${hw}|AUREX_VAULT_KEY_2026`, 'aurex-sqlite-gcm-salt', 32);
+  cachedDbVaultKey = crypto.scryptSync(`${hw}|AUREX_VAULT_KEY_2026`, 'aurex-sqlite-gcm-salt', 32);
+  return cachedDbVaultKey;
 }
 
 function encryptDbBuffer(plain: Uint8Array): Buffer {

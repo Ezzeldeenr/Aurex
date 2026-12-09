@@ -14,7 +14,7 @@ import { computeDailyClosingData, DailyClosingData } from './lib/dailyClosingPdf
 import { DailyClosingModal } from './components/DailyClosingModal';
 import { WelcomeOnboardingModal } from './components/WelcomeOnboardingModal';
 import { ToastItem, ToastUndo } from './components/ToastUndo';
-import { hapticSuccess, hapticTap } from './lib/haptics';
+import { hapticSuccess } from './lib/haptics';
 import { toggleAppLang } from './lib/i18n';
 import { mirrorKeyToVault } from './lib/persistentStorage';
 
@@ -77,7 +77,6 @@ export default function App() {
     () => localStorage.getItem('aurex_welcome_v29_done') !== '1'
   );
   const [toast, setToast] = useState<ToastItem | null>(null);
-  const [fabOpen, setFabOpen] = useState(false);
   const [showFirstRunWizard, setShowFirstRunWizard] = useState(
     () => localStorage.getItem('aurex_first_run_done') !== '1'
   );
@@ -973,6 +972,7 @@ export default function App() {
       transactions,
       wallets,
       budgets,
+      obligations,
       currency: settings.currency,
       userName: settings.user_name || currentUser.name,
       userPhone,
@@ -1009,6 +1009,7 @@ export default function App() {
         isElectron={dataService.isElectron()}
         privacyMode={privacyMasked}
         onTogglePrivacy={togglePrivacyMode}
+        onTriggerDailyClosing={proStatus.active ? handleTriggerDailyClosing : () => navigateToTab('reports')}
       />
 
       <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden px-3.5 lg:px-8 mobile-main-safe">
@@ -1461,62 +1462,6 @@ export default function App() {
       />
 
       <ToastUndo toast={toast} onDismiss={() => setToast(null)} />
-
-      {/* Mobile Zero-Clutter Floating Quick Action Button (FAB) */}
-      <div className="lg:hidden fixed bottom-20 left-4 z-40 flex flex-col items-start gap-2">
-        {fabOpen && (
-          <div className="flex flex-col gap-1.5 bg-slate-900/95 backdrop-blur-md border border-amber-500/35 rounded-2xl p-2 shadow-2xl">
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setFabOpen(false);
-                navigateToTab('transactions');
-              }}
-              className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-xs font-extrabold text-amber-300 text-right whitespace-nowrap"
-            >
-              + مصروف سريع
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setFabOpen(false);
-                navigateToTab('wallets');
-              }}
-              className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-xs font-extrabold text-emerald-300 text-right whitespace-nowrap"
-            >
-              ⇄ محافظ وتحويل
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                hapticTap();
-                setFabOpen(false);
-                if (proStatus.active) {
-                  handleTriggerDailyClosing();
-                } else {
-                  navigateToTab('reports');
-                }
-              }}
-              className="px-3.5 py-2 rounded-xl bg-slate-950 hover:bg-slate-800 text-xs font-extrabold text-white text-right whitespace-nowrap"
-            >
-              📄 تقفيل اليوم PDF
-            </button>
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={() => {
-            hapticTap();
-            setFabOpen((v) => !v);
-          }}
-          aria-label="إجراء سريع"
-          className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-400 text-slate-950 font-extrabold text-2xl shadow-xl shadow-amber-500/30 flex items-center justify-center active:scale-95 transition"
-        >
-          {fabOpen ? '×' : '+'}
-        </button>
-      </div>
 
       <FirstRunWizardModal
         isOpen={showFirstRunWizard}

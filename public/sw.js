@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aurex-pwa-v3.0.0';
+const CACHE_NAME = 'aurex-pwa-v3.0.1';
 
 // Resolve all paths relative to the Service Worker's own directory so it works identically on:
 // - Tailscale root (https://<pc>.ts.net:8443/)

@@ -31,6 +31,7 @@ import {
   Globe,
   Sun,
   Moon,
+  FileDown,
 } from 'lucide-react';
 import { AuthUser } from '../types';
 import { useI18n } from '../lib/i18n';
@@ -68,6 +69,7 @@ interface SidebarProps {
   isElectron: boolean;
   privacyMode: boolean;
   onTogglePrivacy: () => void;
+  onTriggerDailyClosing?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -82,6 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   isElectron,
   privacyMode,
   onTogglePrivacy,
+  onTriggerDailyClosing,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
@@ -540,6 +543,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <p className="text-xs font-extrabold text-white">المساعد المالي AI</p>
                 <p className="text-[10px] text-slate-400">خطة مرتب وتحليل مصاريف</p>
               </button>
+              {onTriggerDailyClosing && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileQuickOpen(false);
+                    onTriggerDailyClosing();
+                  }}
+                  className="col-span-2 p-3.5 rounded-2xl bg-slate-950 border border-amber-500/40 flex items-center justify-between text-right"
+                >
+                  <div className="flex items-center gap-3">
+                    <FileDown className="w-5 h-5 text-amber-400 shrink-0" />
+                    <div>
+                      <p className="text-xs font-extrabold text-white">تقرير تقفيل اليوم PDF + واتساب</p>
+                      <p className="text-[10px] text-slate-400">كشف تفصيلي للأرصدة والحركات والأسقف والأقساط</p>
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-extrabold">Pro</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

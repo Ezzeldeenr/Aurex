@@ -1,4 +1,4 @@
-import { Budget, formatMoney, getCategoryMeta, Transaction, Wallet } from '../types';
+import { Budget, formatMoney, getCategoryMeta, Obligation, Transaction, Wallet } from '../types';
 
 export interface WalletClosingRow {
   id: number;
@@ -34,6 +34,7 @@ export interface DailyClosingData {
   todayTransactions: Transaction[];
   wallets: WalletClosingRow[];
   budgetCaps: BudgetCapRow[];
+  upcomingObligations?: Array<{ title: string; amount: number; due_date: string; person_or_entity: string }>;
 }
 
 export function normalizeEgyptianWhatsAppPhone(phone?: string): string {
@@ -49,6 +50,7 @@ export function computeDailyClosingData(params: {
   transactions: Transaction[];
   wallets: Wallet[];
   budgets: Budget[];
+  obligations?: Obligation[];
   currency: string;
   userName: string;
   userPhone?: string;
@@ -121,6 +123,17 @@ export function computeDailyClosingData(params: {
     };
   });
 
+  const upcomingObligations = (params.obligations || [])
+    .filter((o) => o.status !== 'paid')
+    .sort((a, b) => (a.due_date || '').localeCompare(b.due_date || ''))
+    .slice(0, 8)
+    .map((o) => ({
+      title: o.title,
+      amount: o.amount,
+      due_date: o.due_date,
+      person_or_entity: o.person_or_entity || '—',
+    }));
+
   return {
     date,
     generatedAt: new Date().toLocaleString('ar-EG', {
@@ -141,6 +154,7 @@ export function computeDailyClosingData(params: {
     todayTransactions,
     wallets,
     budgetCaps,
+    upcomingObligations,
   };
 }
 
@@ -521,121 +535,248 @@ export async function generateMobileDailyClosingPdfFile(data: DailyClosingData):
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
   const c = data.currency;
+  const M = 48; // Margin
+  const innerW = W - M * 2;
+  const walletMap = new Map(data.wallets.map((w) => [w.id, w.name]));
 
-  // White luxury paper background
+  // Crisp luxury banking white background
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(22, 22, W - 44, H - 44);
 
-  // Navy + Gold Header
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(48, 48, W - 96, 155);
-  ctx.fillStyle = '#f59e0b';
-  ctx.fillRect(48, 197, W - 96, 8);
+  // Header Banner (Obsidian + Matte Gold accent)
+  ctx.fillStyle = '#0b0b0e';
+  ctx.fillRect(M, M, innerW, 138);
+  ctx.fillStyle = '#d4af37';
+  ctx.fillRect(M, M + 132, innerW, 6);
 
   ctx.direction = 'rtl';
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#fbbf24';
-  ctx.font = 'bold 40px Cairo, Tahoma, Arial, sans-serif';
-  ctx.fillText('AUREX • تقرير تقفيل اليوم المالي', W - 82, 112);
+  ctx.fillStyle = '#e5c56b';
+  ctx.font = 'bold 34px Cairo, Tahoma, Arial, sans-serif';
+  ctx.fillText('AUREX • التقرير المالي التفصيلي لتقفيل اليوم', W - M - 28, M + 56);
 
+  ctx.fillStyle = '#d4d4dc';
+  ctx.font = '20px Cairo, Tahoma, Arial, sans-serif';
+  ctx.fillText(
+    `صاحب الحساب: ${data.userName}${data.userPhone ? `   |   تليفون: ${data.userPhone}` : ''}`,
+    W - M - 28,
+    M + 100
+  );
+
+  ctx.textAlign = 'left';
   ctx.fillStyle = '#e2e8f0';
-  ctx.font = '24px Cairo, Tahoma, Arial, sans-serif';
-  ctx.fillText(`الحساب: ${data.userName}   |   تاريخ التقفيل: ${data.date}`, W - 82, 162);
+  ctx.font = 'bold 20px Cairo, Tahoma, Arial, sans-serif';
+  ctx.fillText(`التاريخ: ${data.date}`, M + 28, M + 56);
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '18px Cairo, Tahoma, Arial, sans-serif';
+  ctx.fillText(`الإصدار: ${data.generatedAt}`, M + 28, M + 96);
 
-  // 4 KPI Cards
+  // Section 1: 4 Executive KPI Cards
+  let y = M + 162;
   const kpis = [
-    { label: 'رصيد أول اليوم', val: formatMoney(data.openingBalance, c), bg: '#f8fafc', fg: '#0f172a' },
-    { label: 'إجمالي الوارد اليوم', val: `+${formatMoney(data.todayIncome, c)}`, bg: '#ecfdf5', fg: '#059669' },
-    { label: 'إجمالي المنصرف اليوم', val: `-${formatMoney(data.todayExpense, c)}`, bg: '#fff1f2', fg: '#e11d48' },
-    { label: 'رصيد آخر اليوم', val: formatMoney(data.closingBalance, c), bg: '#fffbeb', fg: '#b45309' },
+    { label: 'رصيد أول اليوم', val: formatMoney(data.openingBalance, c), bg: '#f8fafc', br: '#cbd5e1', fg: '#0f172a' },
+    { label: 'إجمالي الوارد اليوم', val: `+${formatMoney(data.todayIncome, c)}`, bg: '#ecfdf5', br: '#6ee7b7', fg: '#047857' },
+    { label: 'إجمالي المنصرف اليوم', val: `-${formatMoney(data.todayExpense, c)}`, bg: '#fff1f2', br: '#fda4af', fg: '#be123c' },
+    { label: 'رصيد آخر اليوم', val: formatMoney(data.closingBalance, c), bg: '#fffbeb', br: '#d4af37', fg: '#92400e' },
   ];
-  const cardW = (W - 96 - 48) / 4;
+  const cardW = (innerW - 36) / 4;
   kpis.forEach((k, idx) => {
-    const x = W - 48 - (idx + 1) * cardW - idx * 16;
-    const y = 235;
+    const x = W - M - (idx + 1) * cardW - idx * 12;
     ctx.fillStyle = k.bg;
-    ctx.fillRect(x, y, cardW, 115);
-    ctx.strokeStyle = '#cbd5e1';
+    ctx.fillRect(x, y, cardW, 96);
+    ctx.strokeStyle = k.br;
     ctx.lineWidth = 2;
-    ctx.strokeRect(x, y, cardW, 115);
+    ctx.strokeRect(x, y, cardW, 96);
+    ctx.textAlign = 'right';
     ctx.fillStyle = '#64748b';
-    ctx.font = 'bold 20px Cairo, Tahoma, Arial, sans-serif';
-    ctx.fillText(k.label, x + cardW - 18, y + 40);
+    ctx.font = 'bold 17px Cairo, Tahoma, Arial, sans-serif';
+    ctx.fillText(k.label, x + cardW - 14, y + 32);
     ctx.fillStyle = k.fg;
-    ctx.font = 'bold 28px Cairo, Tahoma, Arial, sans-serif';
-    ctx.fillText(k.val, x + cardW - 18, y + 88);
+    ctx.font = 'bold 24px Cairo, Tahoma, Arial, sans-serif';
+    ctx.fillText(k.val, x + cardW - 14, y + 74);
   });
 
-  let y = 400;
-  const drawSection = (title: string) => {
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(W - 56, y - 24, 8, 30);
+  y += 124;
+
+  // Helper: Draw Section Title + Structured Multi-Column Table
+  const drawTable = (
+    title: string,
+    cols: Array<{ label: string; width: number; align?: 'right' | 'center' | 'left' }>,
+    rows: Array<Array<{ text: string; color?: string; bold?: boolean }>>,
+    emptyMsg: string
+  ) => {
+    if (y > H - 180) return;
+    // Section Header
+    ctx.fillStyle = '#d4af37';
+    ctx.fillRect(W - M - 7, y - 22, 7, 26);
+    ctx.textAlign = 'right';
     ctx.fillStyle = '#0f172a';
-    ctx.font = 'bold 26px Cairo, Tahoma, Arial, sans-serif';
-    ctx.fillText(title, W - 74, y);
+    ctx.font = 'bold 22px Cairo, Tahoma, Arial, sans-serif';
+    ctx.fillText(title, W - M - 20, y);
+    y += 16;
+
+    // Table Header Row
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(M, y, innerW, 38);
+    let cx = W - M;
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 17px Cairo, Tahoma, Arial, sans-serif';
+    for (const col of cols) {
+      const colLeft = cx - col.width;
+      ctx.textAlign = col.align || 'right';
+      const tx = col.align === 'center' ? colLeft + col.width / 2 : col.align === 'left' ? colLeft + 10 : cx - 10;
+      ctx.fillText(col.label, tx, y + 25);
+      cx = colLeft;
+    }
     y += 38;
+
+    // Table Body
+    if (rows.length === 0) {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(M, y, innerW, 40);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(M, y, innerW, 40);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#64748b';
+      ctx.font = '17px Cairo, Tahoma, Arial, sans-serif';
+      ctx.fillText(emptyMsg, W / 2, y + 26);
+      y += 58;
+      return;
+    }
+
+    rows.forEach((row, rIdx) => {
+      if (y > H - 90) return;
+      ctx.fillStyle = rIdx % 2 === 0 ? '#ffffff' : '#f8fafc';
+      ctx.fillRect(M, y, innerW, 36);
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(M, y, innerW, 36);
+
+      let rx = W - M;
+      cols.forEach((col, cIdx) => {
+        const colLeft = rx - col.width;
+        const cell = row[cIdx] || { text: '—' };
+        ctx.fillStyle = cell.color || '#0f172a';
+        ctx.font = `${cell.bold ? 'bold ' : ''}16px Cairo, Tahoma, Arial, sans-serif`;
+        ctx.textAlign = col.align || 'right';
+        const tx = col.align === 'center' ? colLeft + col.width / 2 : col.align === 'left' ? colLeft + 10 : rx - 10;
+        ctx.fillText(String(cell.text).slice(0, 34), tx, y + 24);
+        rx = colLeft;
+      });
+      y += 36;
+    });
+
+    y += 28;
   };
 
-  // Wallets
-  drawSection('أرصدة المحافظ والحسابات وحركة اليوم');
-  ctx.font = '22px Cairo, Tahoma, Arial, sans-serif';
-  for (const w of data.wallets.slice(0, 7)) {
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(48, y - 28, W - 96, 40);
-    ctx.fillStyle = '#0f172a';
-    ctx.fillText(
-      `${w.name}   |   أول اليوم: ${formatMoney(w.openingBalance, c)}   |   آخر اليوم: ${formatMoney(w.closingBalance, c)}`,
-      W - 68,
-      y
-    );
-    y += 46;
-  }
+  // Section 2: Wallets Table (5 clean aligned columns)
+  drawTable(
+    'أولاً: أرصدة المحافظ والحسابات وحركة اليوم',
+    [
+      { label: 'المحفظة / الحساب', width: 344, align: 'right' },
+      { label: 'أول اليوم', width: 200, align: 'center' },
+      { label: 'وارد اليوم', width: 200, align: 'center' },
+      { label: 'منصرف اليوم', width: 200, align: 'center' },
+      { label: 'آخر اليوم', width: 200, align: 'center' },
+    ],
+    data.wallets.slice(0, 6).map((w) => [
+      { text: w.name, bold: true },
+      { text: formatMoney(w.openingBalance, c) },
+      { text: `+${formatMoney(w.todayIn, c)}`, color: '#047857' },
+      { text: `-${formatMoney(w.todayOut, c)}`, color: '#be123c' },
+      { text: formatMoney(w.closingBalance, c), bold: true, color: '#92400e' },
+    ]),
+    'لا توجد محافظ مسجلة'
+  );
 
-  // Transactions
-  y += 20;
-  drawSection(`حركات اليوم (${data.todayTransactions.length} حركة)`);
-  if (data.todayTransactions.length === 0) {
-    ctx.fillStyle = '#64748b';
-    ctx.font = '22px Cairo, Tahoma, Arial, sans-serif';
-    ctx.fillText('لا توجد حركات مسجلة اليوم.', W - 68, y);
-    y += 42;
-  } else {
-    for (const t of data.todayTransactions.slice(0, 12)) {
-      const sign = t.type === 'income' ? '+' : '-';
+  // Section 3: Today's Transactions Table
+  drawTable(
+    `ثانياً: تفاصيل حركات اليوم (${data.todayTransactions.length} حركة)`,
+    [
+      { label: 'البيان / الوصف', width: 384, align: 'right' },
+      { label: 'التصنيف', width: 200, align: 'center' },
+      { label: 'المحفظة', width: 200, align: 'center' },
+      { label: 'النوع', width: 140, align: 'center' },
+      { label: 'المبلغ', width: 220, align: 'center' },
+    ],
+    data.todayTransactions.slice(0, 8).map((t) => {
+      const isInc = t.type === 'income';
       const cat = getCategoryMeta(t.category).label;
-      ctx.fillStyle = t.type === 'income' ? '#059669' : '#e11d48';
-      ctx.font = 'bold 22px Cairo, Tahoma, Arial, sans-serif';
-      ctx.fillText(`${sign}${formatMoney(t.amount, c)}  —  ${t.description || cat} (${cat})`, W - 68, y);
-      y += 38;
-    }
-  }
+      return [
+        { text: t.description || cat, bold: true },
+        { text: cat, color: '#475569' },
+        { text: t.wallet_id ? walletMap.get(t.wallet_id) || '—' : '—', color: '#475569' },
+        { text: isInc ? 'وارد' : 'منصرف', bold: true, color: isInc ? '#047857' : '#be123c' },
+        { text: `${isInc ? '+' : '-'}${formatMoney(t.amount, c)}`, bold: true, color: isInc ? '#047857' : '#be123c' },
+      ];
+    }),
+    'لا توجد حركات مالية مسجلة في هذا اليوم'
+  );
 
-  // Budget Caps
-  y += 20;
-  drawSection('الأسقف والميزانيات الشهرية');
-  if (data.budgetCaps.length === 0) {
-    ctx.fillStyle = '#64748b';
-    ctx.font = '22px Cairo, Tahoma, Arial, sans-serif';
-    ctx.fillText('لم يتم تحديد أسقف ميزانية شهرية بعد.', W - 68, y);
-  } else {
-    for (const b of data.budgetCaps.slice(0, 8)) {
-      ctx.fillStyle = b.status === 'exceeded' ? '#e11d48' : b.status === 'warning' ? '#d97706' : '#059669';
-      ctx.font = 'bold 22px Cairo, Tahoma, Arial, sans-serif';
-      ctx.fillText(
-        `${b.label}: مصروف ${formatMoney(b.spent, c)} من سقف ${formatMoney(b.limit, c)} (${b.percent}%)`,
-        W - 68,
-        y
-      );
-      y += 38;
-    }
+  // Section 4: Budgets & Caps Table
+  drawTable(
+    'ثالثاً: الأسقف والميزانيات الشهرية',
+    [
+      { label: 'البند / التصنيف', width: 304, align: 'right' },
+      { label: 'السقف الشهري', width: 210, align: 'center' },
+      { label: 'المصروف', width: 210, align: 'center' },
+      { label: 'المتبقي', width: 210, align: 'center' },
+      { label: 'الاستهلاك', width: 210, align: 'center' },
+    ],
+    data.budgetCaps.slice(0, 7).map((b) => [
+      { text: b.label, bold: true },
+      { text: formatMoney(b.limit, c) },
+      { text: formatMoney(b.spent, c) },
+      { text: formatMoney(b.remaining, c), color: b.remaining < 0 ? '#be123c' : '#047857', bold: true },
+      {
+        text: `${b.percent}% (${b.status === 'exceeded' ? 'تجاوز' : b.status === 'warning' ? 'قريب' : 'آمن'})`,
+        bold: true,
+        color: b.status === 'exceeded' ? '#be123c' : b.status === 'warning' ? '#b45309' : '#047857',
+      },
+    ]),
+    'لم يتم تحديد أسقف ميزانية شهرية بعد'
+  );
+
+  // Section 5: Upcoming Unpaid Obligations
+  if (data.upcomingObligations && data.upcomingObligations.length > 0 && y < H - 170) {
+    drawTable(
+      'رابعاً: الأقساط والالتزامات القادمة غير المسددة',
+      [
+        { label: 'الالتزام / القسط', width: 424, align: 'right' },
+        { label: 'الجهة / الشخص', width: 260, align: 'center' },
+        { label: 'تاريخ الاستحقاق', width: 220, align: 'center' },
+        { label: 'المبلغ المستحق', width: 240, align: 'center' },
+      ],
+      data.upcomingObligations.slice(0, 4).map((o) => [
+        { text: o.title, bold: true },
+        { text: o.person_or_entity, color: '#475569' },
+        { text: o.due_date || '—', color: '#475569' },
+        { text: formatMoney(o.amount, c), bold: true, color: '#be123c' },
+      ]),
+      'لا توجد أقساط معلقة'
+    );
   }
 
   // Footer
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.beginPath();
+  ctx.moveTo(M, H - 68);
+  ctx.lineTo(W - M, H - 68);
+  ctx.stroke();
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#475569';
+  ctx.font = 'bold 17px Cairo, Tahoma, Arial, sans-serif';
+  ctx.fillText(`صافي حركة اليوم: ${data.todayNet >= 0 ? '+' : ''}${formatMoney(data.todayNet, c)}`, W - M, H - 40);
+  ctx.textAlign = 'left';
   ctx.fillStyle = '#64748b';
-  ctx.font = '20px Cairo, Tahoma, Arial, sans-serif';
-  ctx.fillText(`تم إنشاء هذا التقرير عبر نظام Aurex Pro • ${data.generatedAt}`, W - 68, H - 55);
+  ctx.font = '16px Cairo, Tahoma, Arial, sans-serif';
+  ctx.fillText(`تقرير صادر عبر Aurex Pro • ${data.generatedAt}`, M, H - 40);
 
-  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.92);
+  const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.94);
   const jpegB64 = jpegDataUrl.split(',')[1];
   const jpegBin = atob(jpegB64);
   const jpegBytes = new Uint8Array(jpegBin.length);

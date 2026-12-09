@@ -344,12 +344,18 @@ interface LocalStore {
   nextId: number;
 }
 
+let _memLocalStore: LocalStore | null = null;
+let _persistTimer: number | null = null;
+let _memWebUser: AuthUser | null | undefined = undefined;
+
 function getLocalStore(): LocalStore {
+  if (_memLocalStore) return _memLocalStore;
   const existingRaw = localStorage.getItem(LS_KEY);
   const existing = decryptStorageSync(existingRaw);
   if (existing) {
     try {
-      return JSON.parse(existing);
+      _memLocalStore = JSON.parse(existing);
+      return _memLocalStore!;
     } catch {
       // fall through to fresh store
     }
@@ -376,15 +382,28 @@ function getLocalStore(): LocalStore {
       { id: 1, user_id: 1, role: 'assistant', content: 'أهلاً بك في Aurex! ابدأ بإضافة رصيد محافظك أو تسجيل أول حركة بالصوت أو الكتابة.', created_at: new Date().toISOString() },
     ],
   };
-  localStorage.setItem(LS_KEY, JSON.stringify(initial));
+  _memLocalStore = initial;
+  localStorage.setItem(LS_KEY, encryptStorageSync(JSON.stringify(initial)));
   return initial;
 }
 
 function saveLocalStore(store: LocalStore) {
-  const serialized = JSON.stringify(store);
-  const encrypted = encryptStorageSync(serialized);
-  localStorage.setItem(LS_KEY, encrypted);
-  import('./persistentStorage').then((m) => m.mirrorKeyToVault(LS_KEY, serialized)).catch(() => undefined);
+  _memLocalStore = store;
+  // Debounced async persistence so UI remains 0ms instant even with 10,000+ transactions!
+  if (_persistTimer !== null) {
+    window.clearTimeout(_persistTimer);
+  }
+  _persistTimer = window.setTimeout(() => {
+    _persistTimer = null;
+    try {
+      const serialized = JSON.stringify(store);
+      const encrypted = encryptStorageSync(serialized);
+      localStorage.setItem(LS_KEY, encrypted);
+      import('./persistentStorage').then((m) => m.mirrorKeyToVault(LS_KEY, serialized)).catch(() => undefined);
+    } catch {
+      // ignore quota errors
+    }
+  }, 150);
 }
 
 export const dataService = {
@@ -394,9 +413,11 @@ export const dataService = {
 
   async getCurrentUser(): Promise<AuthUser | null> {
     if (window.mizanAPI) return window.mizanAPI.getCurrentUser();
+    if (_memWebUser !== undefined) return _memWebUser;
     const raw = localStorage.getItem('aurex_web_user') || sessionStorage.getItem('aurex_web_user');
     const saved = decryptStorageSync(raw);
-    return saved ? JSON.parse(saved) : null;
+    _memWebUser = saved ? JSON.parse(saved) : null;
+    return _memWebUser ?? null;
   },
 
   async login(email: string, password: string): Promise<{ ok: boolean; user?: AuthUser; error?: string }> {
@@ -528,6 +549,7 @@ export const dataService = {
   },
 
   async logout(): Promise<void> {
+    _memWebUser = null;
     if (window.mizanAPI) {
       await window.mizanAPI.logout();
       return;
@@ -1606,12 +1628,12 @@ export const dataService = {
 
   async getVersionInfo(): Promise<{ version: string; platform: string; arch: string }> {
     if (window.mizanAPI) return window.mizanAPI.getVersionInfo();
-    return { version: '3.0.0', platform: 'mobile', arch: 'arm64' };
+    return { version: '3.0.1', platform: 'mobile', arch: 'arm64' };
   },
 
   async checkGithubUpdate(
     repoUrl = 'https://github.com/Ezzeldeenr/Aurex.git',
-    currentVersion = '3.0.0'
+    currentVersion = '3.0.1'
   ): Promise<{
     success: boolean;
     hasUpdate: boolean;
@@ -1695,7 +1717,7 @@ export const dataService = {
     };
   },
 
-  async checkOtaUpdate(currentVersion = '3.0.0'): Promise<{
+  async checkOtaUpdate(currentVersion = '3.0.1'): Promise<{
     hasUpdate: boolean;
     latestVersion: string;
     downloadUrl?: string;
